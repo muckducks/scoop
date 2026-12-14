@@ -104,6 +104,31 @@ input[type=number]{width:90px}
 .code{font-size:14px;color:var(--mute)}.code b{color:var(--gold);letter-spacing:.08em;font-size:17px}
 .invite .big{font:400 54px/1 Limelight,serif;color:var(--gold);letter-spacing:.08em;margin:6px 0 12px}
 .invite p{margin:0 0 8px}.lnk{overflow-wrap:anywhere;color:var(--ink)}
+.linkbtn{background:none;border:0;padding:0;color:var(--gold);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;min-height:0}
+.newbie{font-size:16px!important;color:var(--ink)!important}
+.rules .lead{max-width:70ch}
+dialog#learn{width:min(820px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0;border:1px solid var(--line);border-radius:20px;background:#0d3a2c;color:var(--ink);overflow:hidden}
+dialog#learn[open]{display:flex;flex-direction:column}
+dialog#learn::backdrop{background:rgba(0,0,0,.6)}
+.lhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.lhead h2{margin:0;font:400 28px/1.1 Limelight,serif;color:var(--gold)}
+.lnav{display:flex;gap:6px;overflow-x:auto;padding:10px 18px;border-bottom:1px solid var(--line);flex:none}
+.lnav a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.08)}
+.lnav a:hover{background:rgba(255,255,255,.16)}
+.lbody{overflow-y:auto;padding:4px 18px 24px;scroll-padding-top:8px}
+.lbody section{padding-top:14px}
+.lbody h3{font-size:20px;margin:6px 0 8px;color:var(--gold)}
+.lbody p,.lbody li,.lbody dd{max-width:68ch}
+.ranks{padding-left:22px;display:grid;gap:12px}
+.ranks .rk{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.ranks .rk strong{min-width:9em}
+.ranks p{margin:4px 0 0;color:var(--mute);font-size:15px}
+.lbody .mini .card{--cw:36px}
+.worked{background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.wl{margin:8px 0 6px}
+.words{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:8px 14px}
+.words dt{font-weight:800}.words dd{margin:0;color:var(--mute)}
+@media(max-width:520px){.words{grid-template-columns:minmax(0,1fr)}.words dd{margin-bottom:6px}}
 .rules{margin:8px 0 40px;background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
 .rules summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .rules ol{padding-left:20px;max-width:70ch}
@@ -122,7 +147,8 @@ input[type=number]{width:90px}
   <section id="start" class="hero">
     <div>
       <h2>Win all three boards. Take the lot.</h2>
-      <p>A Hold'em variant. You get six cards and set them into three pairs. Three flops come out, you put one pair on each, and a turn and river finish every board. Win a board and every other player pays you. Win all three and you scoop: the payout is ten times bigger.</p>
+      <p>A three-board twist on Texas Hold'em poker. You get six cards and split them into three pairs. Shared cards are dealt onto three boards, and you choose which pair plays on each. The best poker hand wins each board, and every other player pays the winner. Win all three boards and you scoop: the payout is ten times bigger.</p>
+      <p class="newbie">Never played poker? <button class="linkbtn" data-act="learn">Start with the five-minute crash course</button>.</p>
       <div class="choices">
         <div class="choice">
           <h3>Play online</h3>
@@ -154,20 +180,82 @@ input[type=number]{width:90px}
     </div>
   </section>
 
-  <details class="rules">
+  <details class="rules" id="rules">
     <summary>How to play Scoop</summary>
+    <p class="lead">Scoop is scored with <strong>Texas Hold'em poker hands</strong>, the most popular kind of poker. On every board you're trying to make the best poker hand, like a pair, a flush or a full house. New to poker? <button class="linkbtn" data-act="learn">Read the poker crash course</button>. It explains the hands and every word used here, and takes about five minutes.</p>
     <ol>
-      <li>Each player gets six cards face down.</li>
-      <li>Set your six cards into three pairs, A, B and C. Once you lock them, they can't change.</li>
-      <li>When everyone has locked, three flops are dealt, one for each board.</li>
-      <li>Put one of your pairs on each flop. Lock when you're happy.</li>
-      <li>The turn and river come out. You can choose shared cards (one turn and river for all three boards) or separate cards for each board.</li>
-      <li>Each board is scored like Hold'em: your best five of seven cards, using your pair plus that board's five cards. The best hand wins the board, and every other player pays the winner the board stake ($5 by default). If players tie for best, they split what the others pay.</li>
-      <li><strong>Scoop:</strong> win all three boards outright and the payout is multiplied, by 10 by default. At $5 a board, every other player pays you $150 instead of $15. The host sets the stake and the multiplier.</li>
+      <li><strong>You get six cards</strong> face down. Only you can see them. In poker, your own private cards are called <em>hole cards</em>.</li>
+      <li><strong>Split them into three pairs</strong>, A, B and C, and lock them in. Once locked, your pairs can't change.</li>
+      <li><strong>Three boards get their first shared cards.</strong> Each board gets three cards face up that everyone can use. Poker calls these first three shared cards <em>the flop</em>.</li>
+      <li><strong>Put one pair on each board</strong>, then lock in. While you're choosing, each board shows the hand your pair would make with its cards so far.</li>
+      <li><strong>Two more shared cards finish every board:</strong> the 4th card (<em>the turn</em>) and the 5th card (<em>the river</em>). By default the same two cards land on all three boards. The host can switch to different cards for each board.</li>
+      <li><strong>Each board is scored on its own.</strong> Your hand there is the best five cards you can make from your pair plus that board's five shared cards, exactly as in Texas Hold'em. The best hand wins the board, and every other player pays the winner ($5 by default). If players tie for best, they split it.</li>
+      <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
     </ol>
   </details>
 </main>
 <div class="toast" id="toast" hidden></div>
+<dialog id="learn" aria-labelledby="learnT">
+  <div class="lhead"><h2 id="learnT">Poker crash course</h2><button class="btn sm" data-act="closeLearn">Close</button></div>
+  <nav class="lnav"><a href="#l-cards">The cards</a><a href="#l-hand">Your hand</a><a href="#l-rank">Hand rankings</a><a href="#l-ties">Ties</a><a href="#l-words">Poker words</a><a href="#l-tips">Scoop tips</a></nav>
+  <div class="lbody">
+    <section id="l-cards">
+      <h3>The cards</h3>
+      <p>A normal 52-card deck. Every card has a <strong>rank</strong> and a <strong>suit</strong>.</p>
+      <p><strong>Ranks, from low to high:</strong> 2, 3, 4, 5, 6, 7, 8, 9, 10, Jack, Queen, King, Ace. The Ace is the highest card, but it can also count as a 1 in the straight A-2-3-4-5.</p>
+      <p><strong>Suits:</strong> spades ♠, hearts ♥, diamonds ♦, clubs ♣. No suit beats another. Suits only matter when you have five of the same suit, which is a flush.</p>
+    </section>
+    <section id="l-hand">
+      <h3>How your hand is made</h3>
+      <p>In Texas Hold'em, each player has <strong>two private cards</strong> and shares <strong>five face-up cards</strong> with everyone. Your hand is the <strong>best five cards</strong> out of those seven. You can use both of your cards, just one, or even none.</p>
+      <p>In Scoop you do this three times at once: one of your pairs plus each board's five shared cards.</p>
+      <div class="worked" id="worked"></div>
+    </section>
+    <section id="l-rank">
+      <h3>Hand rankings, best to worst</h3>
+      <p>Any hand higher on this list beats any hand below it.</p>
+      <ol class="ranks" id="ranks"></ol>
+    </section>
+    <section id="l-ties">
+      <h3>When two players have the same kind of hand</h3>
+      <ul>
+        <li><strong>The higher cards win.</strong> A pair of Kings beats a pair of Queens. A straight up to 10 beats a straight up to 9.</li>
+        <li><strong>Full house:</strong> compare the three-of-a-kind part first. Kings full of 2s beats Queens full of Aces.</li>
+        <li><strong>Still tied? Look at the leftover cards</strong>, called <em>kickers</em>. A pair of 9s with an Ace beats a pair of 9s with a King.</li>
+        <li><strong>Exactly the same five cards?</strong> It's a tie, and the players split that board.</li>
+      </ul>
+    </section>
+    <section id="l-words">
+      <h3>Poker words in this game</h3>
+      <dl class="words">
+        <dt>Texas Hold'em</dt><dd>The most popular poker game: two private cards each, five shared cards, best five-card hand wins. Scoop is a three-board twist on it.</dd>
+        <dt>Hole cards</dt><dd>Your private, face-down cards. In Scoop you get six and split them into three pairs.</dd>
+        <dt>Board</dt><dd>The shared face-up cards everyone can use. Scoop has three boards played side by side.</dd>
+        <dt>Flop</dt><dd>The first three shared cards, dealt together.</dd>
+        <dt>Turn</dt><dd>The fourth shared card.</dd>
+        <dt>River</dt><dd>The fifth and last shared card.</dd>
+        <dt>Showdown</dt><dd>When everyone's cards are revealed and the winners are decided.</dd>
+        <dt>Pocket pair</dt><dd>When your two private cards are the same rank, like two 8s. A strong start.</dd>
+        <dt>Suited</dt><dd>Two cards of the same suit. They help you make a flush.</dd>
+        <dt>Connectors</dt><dd>Cards next to each other in rank, like 8 and 9. They help you make a straight.</dd>
+        <dt>Kicker</dt><dd>A leftover card used to break a tie between similar hands.</dd>
+        <dt>Split</dt><dd>A tie. The winners share that board's winnings.</dd>
+        <dt>Stake</dt><dd>What each losing player pays the winner of a board.</dd>
+        <dt>Scoop</dt><dd>Winning all three boards in one hand. Rare, and it pays ten times as much.</dd>
+      </dl>
+    </section>
+    <section id="l-tips">
+      <h3>Tips for your first games</h3>
+      <ul>
+        <li><strong>Pairs are gold.</strong> Two cards of the same rank, like 7 and 7, are already a pair before any shared cards arrive.</li>
+        <li><strong>High cards matter.</strong> Aces, Kings and Queens win more often than low cards.</li>
+        <li><strong>Same suit or close in rank helps.</strong> Two hearts can grow into a flush, and an 8 with a 9 can grow into a straight.</li>
+        <li><strong>Spread your strength or stack it?</strong> Three decent pairs can win more boards, but you need all three to scoop. That's the big decision when you make your pairs.</li>
+        <li><strong>Read the flops before placing.</strong> Put each pair where the shared cards help it most. The game shows what each pair makes as you place it.</li>
+      </ul>
+    </section>
+  </div>
+</dialog>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 
 <script>
@@ -339,7 +427,7 @@ function render(){
   rHost();
 }
 function renderTools(){
-  let h='';
+  let h='<button class="btn sm" data-act="learn">Poker basics</button>';
   if(M.mode==='net')h+=`<span class="code">Code <b>${esc(M.code)}</b></span><button class="btn sm" data-act="copy">Copy invite link</button>`;
   if(M.mode)h+=`<button class="btn sm" data-act="menu">${M.mode==='net'&&M.isHost?'End game':'Menu'}</button>`;
   $('#tools').innerHTML=h;
@@ -467,6 +555,8 @@ document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');if(!el||el.disabled)return;
   const a=el.dataset.act,d=M.draft;
   try{
+  if(a==='learn'){const d=$('#learn');if(!d.open){try{d.showModal()}catch(err){d.setAttribute('open','')}}d.querySelector('.lbody').scrollTop=0;return}
+  if(a==='closeLearn'){const d=$('#learn');try{d.close()}catch(err){d.removeAttribute('open')}return}
   if(a==='practice')return startPractice(+$('#nbots').value);
   if(a==='host'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}lsSet('scoop.name',n);return hostGame(n)}
   if(a==='join'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}return joinGame($('#pcode').value,n)}
@@ -511,6 +601,7 @@ document.addEventListener('click',async e=>{
   }
   }catch(err){console.error(err);toast('Something went wrong: '+(err&&err.message||err))}
 });
+document.addEventListener('click',e=>{const l=e.target.closest('.lnav a');if(!l)return;e.preventDefault();const t=document.getElementById(l.getAttribute('href').slice(1));if(t)t.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})});
 document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('.board[data-act]')){e.preventDefault();e.target.click()}
   if(e.key==='Enter'&&e.target.id==='pcode'){e.preventDefault();document.querySelector('[data-act=join]').click()}
@@ -685,6 +776,27 @@ function send(m){if(M.host&&M.host.open)M.host.send(m);else toast('Not connected
 function leaveNet(){
   const p=M.peer;M.peer=null;M.host=null;M.conns={};
   if(p)try{p.destroy()}catch(e){}
+}
+
+/* ---------- crash course ---------- */
+{
+  const RK=[
+    ['Royal flush','As Ks Qs Js Ts','10, Jack, Queen, King and Ace, all the same suit. The best hand there is, and very rare.'],
+    ['Straight flush','9h 8h 7h 6h 5h','Five cards in a row, all the same suit.'],
+    ['Four of a kind','Qc Qd Qh Qs 4d','All four cards of one rank.'],
+    ['Full house','Ks Kh Kd 7c 7s','Three of one rank plus a pair of another.'],
+    ['Flush','Ad Jd 8d 6d 2d','Any five cards of the same suit, not in a row.'],
+    ['Straight','Tc 9d 8s 7h 6c','Five cards in a row, any suits. The Ace can go high (10-J-Q-K-A) or low (A-2-3-4-5), but a straight can\u2019t wrap around (Q-K-A-2-3 isn\u2019t one).'],
+    ['Three of a kind','8s 8h 8d Kc 3s','Three cards of one rank.'],
+    ['Two pair','Jh Jc 4s 4d Ah','Two different pairs.'],
+    ['One pair','Th Ts Kd 7c 2s','Two cards of the same rank.'],
+    ['High card','Ac Qd 9s 5h 3c','None of the above. Your highest card counts, so this is \u201cAce high\u201d.']
+  ];
+  const row=cs=>`<span class="mini">${cs.split(' ').map(c=>card(c)).join('')}</span>`;
+  $('#ranks').innerHTML=RK.map(([n,cs,d])=>`<li><div class="rk"><strong>${n}</strong>${row(cs)}</div><p>${d}</p></li>`).join('');
+  const pair='7h 7c',board='7d Ks 2c 9h Kd';
+  const v=best([...pair.split(' '),...board.split(' ')]);
+  $('#worked').innerHTML=`<p class="wl"><strong>Example.</strong> Your pair:</p>${row(pair)}<p class="wl">The board\u2019s five shared cards:</p>${row(board)}<p class="wl">Best five cards: 7, 7, 7, K, K. That\u2019s <strong>${esc(hname(v))}</strong>, a full house. The 2 and the 9 aren\u2019t needed.</p>`;
 }
 
 /* ---------- start ---------- */
