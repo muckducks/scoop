@@ -89,6 +89,10 @@ input[type=number]{width:90px}
 .pair .two{display:flex;gap:4px}
 .pair .two .card{--cw:min(54px,calc((100vw - 110px)/7.2))}
 .pair small{font-size:13px;color:var(--mute)}
+.pairs.four .two{display:grid;grid-template-columns:repeat(2,auto);gap:4px}
+.pairs.four .two .card{--cw:min(46px,calc((100vw - 120px)/7.5))}
+@media(min-width:900px){.pairs.four .two{grid-template-columns:repeat(4,auto)}.pairs.four .two .card{--cw:40px}}
+.res.four .mini .card{--cw:24px}.res.four .mini{gap:2px}
 .scoop{margin:0 0 12px;padding:14px 16px;border-radius:14px;background:var(--gold);color:#1c1606;font:400 26px/1.1 Limelight,serif}
 .scoop span{display:block;font:600 15px/1.4 Outfit,sans-serif}
 .plist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
@@ -198,6 +202,8 @@ select{min-width:7em}
       <div class="fmtbox">
         <div class="fmt" role="group" aria-label="Game type"><button class="seg" data-act="fmt" data-f="cash">Cash game</button><button class="seg" data-act="fmt" data-f="tour">Tournament</button></div>
         <p class="note" id="fmtNote"></p>
+        <div class="fmt" role="group" aria-label="Game"><button class="seg" data-act="game" data-g="he">Hold'em</button><button class="seg" data-act="game" data-g="om">Omaha</button><button class="seg" data-act="game" data-g="o8">Omaha Hi/Lo</button></div>
+        <p class="note" id="gameNote"></p>
       </div>
       <div class="choices">
         <div class="choice">
@@ -244,6 +250,15 @@ select{min-width:7em}
       <li><strong>Scoop!</strong> Win all three boards outright and every other player pays you ten times the bet. At $5 a board, every other player pays you $50 (ten times the $5 bet) instead of $15 for three separate boards. The host can change the stake and the multiplier, or let the game set the multiplier by the number of players (5× heads-up up to 35× with six).</li>
       <li><strong>7-2 bonus (optional).</strong> If the host turns it on, winning a board with a 7-2 pair earns an extra payment from every other player, on top of the board.</li>
     </ol>
+    <h4>Omaha and Omaha Hi/Lo</h4>
+    <ul>
+      <li>Pick <strong>Omaha</strong> or <strong>Omaha Hi/Lo</strong> on the main screen (the host can also switch between hands). Both work as a cash game or a tournament.</li>
+      <li>You get <strong>twelve cards</strong> and set them into three <strong>groups of four</strong>, then put one group on each flop.</li>
+      <li>Each board must use <strong>exactly two</strong> cards from your group and <strong>exactly three</strong> from the board. Four hearts in your group and one on the board is not a flush.</li>
+      <li><strong>Hi/Lo:</strong> each board is split in half. The best high hand wins half, and the best <strong>low</strong> hand wins the other half: five different cards eight or lower, aces count low, straights and flushes don't count against it (A-2-3-4-5 is the best). If nobody has a low, the high hand takes the whole board.</li>
+      <li>Tied hands split the board (no tiebreaker in Omaha). A <strong>scoop</strong> means winning all three boards outright, both halves in Hi/Lo, so it's rare.</li>
+      <li>With four or more players, Omaha shuffles two decks together so there are enough cards, so you may see the same card twice.</li>
+    </ul>
     <h4>Tournament format</h4>
     <ul>
       <li>Pick <strong>Tournament</strong> on the main screen instead of Cash game. Everything above works the same way.</li>
@@ -253,7 +268,7 @@ select{min-width:7em}
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-17h</p>
+  <p class="ver">Scoop version 2026-12-18a</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -342,28 +357,32 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const R='23456789TJQKA',SY={s:'♠',h:'♥',d:'♦',c:'♣'};
 const RN=['Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Jack','Queen','King','Ace'];
 const RP=RN.map(n=>n==='Six'?'Sixes':n+'s');
-const isCard=c=>typeof c==='string'&&/^[2-9TJQKA][shdc]$/.test(c);
+const isCard=c=>typeof c==='string'&&/^[2-9TJQKA][shdc]\*?$/.test(c);
 const rnd=n=>{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n};
 const PERMS=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
 
 /* ---------- hand evaluation ---------- */
+const RI={};[...R].forEach((r,i)=>RI[r]=i);
 function score5(cs){
-  const rs=cs.map(c=>R.indexOf(c[0])).sort((a,b)=>b-a);
-  const fl=cs.every(c=>c[1]===cs[0][1]);
-  const cnt={};rs.forEach(r=>cnt[r]=(cnt[r]||0)+1);
-  const g=Object.entries(cnt).map(([r,n])=>[n,+r]).sort((a,b)=>b[0]-a[0]||b[1]-a[1]);
-  const u=[...new Set(rs)];let st=-1;
-  if(u.length===5){if(u[0]-u[4]===4)st=u[0];else if(u[0]===12&&u[1]===3)st=3}
+  // ranks sorted high to low (insertion sort on five numbers: fast, no allocation-heavy helpers)
+  const a=[RI[cs[0][0]],RI[cs[1][0]],RI[cs[2][0]],RI[cs[3][0]],RI[cs[4][0]]];
+  for(let i=1;i<5;i++){const v=a[i];let j=i-1;while(j>=0&&a[j]<v){a[j+1]=a[j];j--}a[j+1]=v}
+  const s0=cs[0][1],fl=cs[1][1]===s0&&cs[2][1]===s0&&cs[3][1]===s0&&cs[4][1]===s0;
+  // groups of equal ranks as [count,rank], biggest count first then highest rank
+  const g=[];for(let i=0;i<5;){let j=i;while(j<5&&a[j]===a[i])j++;g.push([j-i,a[i]]);i=j}
+  g.sort((x,y)=>y[0]-x[0]||y[1]-x[1]);
+  let st=-1;
+  if(g.length===5){if(a[0]-a[4]===4)st=a[0];else if(a[0]===12&&a[1]===3)st=3}
   let cat,k;
   if(st>=0&&fl){cat=8;k=[st]}
   else if(g[0][0]===4){cat=7;k=[g[0][1],g[1][1]]}
   else if(g[0][0]===3&&g[1][0]===2){cat=6;k=[g[0][1],g[1][1]]}
-  else if(fl){cat=5;k=rs}
+  else if(fl){cat=5;k=a}
   else if(st>=0){cat=4;k=[st]}
   else if(g[0][0]===3){cat=3;k=g.map(x=>x[1])}
   else if(g[0][0]===2&&g[1][0]===2){cat=2;k=g.map(x=>x[1])}
   else if(g[0][0]===2){cat=1;k=g.map(x=>x[1])}
-  else{cat=0;k=rs}
+  else{cat=0;k=a}
   let v=cat;for(let i=0;i<5;i++)v=v*13+(k[i]??0);return v;
 }
 function best(cs){
@@ -388,17 +407,62 @@ function hname(v){
   }
 }
 
+/* ---------- game variants ---------- */
+/* Hold'em: six cards set into three pairs. Omaha: twelve cards set into three groups of four, and each board
+   must use exactly two cards from your group and three from the board. Omaha Hi/Lo: as Omaha, but each board is
+   split between the best high hand and the best low hand (five different cards eight or lower, aces low). */
+const GAMES={he:{name:"Hold'em",n:2},om:{name:'Omaha',n:4},o8:{name:'Omaha Hi/Lo',n:4}};
+const gameOf=st=>(st&&GAMES[st.game])?st.game:'he';
+const holeN=st=>GAMES[gameOf(st)].n;
+const isOm=st=>gameOf(st)!=='he';
+const U=st=>isOm(st)?{one:'group',many:'groups',Many:'Groups'}:{one:'pair',many:'pairs',Many:'Pairs'};
+function bestO(h,bc){
+  let b=-1;
+  for(let i=0;i<h.length;i++)for(let j=i+1;j<h.length;j++)
+    for(let x=0;x<bc.length;x++)for(let y=x+1;y<bc.length;y++)for(let z=y+1;z<bc.length;z++){const v=score5([h[i],h[j],bc[x],bc[y],bc[z]]);if(v>b)b=v}
+  return b;
+}
+const LR=c=>c[0]==='A'?1:R.indexOf(c[0])+2;
+/* best qualifying low (higher number = better low), or -1 if there is none */
+function lowO(h,bc){
+  const hl=h.filter(c=>LR(c)<=8),bl=bc.filter(c=>LR(c)<=8);
+  if(hl.length<2||bl.length<3)return -1;
+  let b=-1;
+  for(let i=0;i<hl.length;i++)for(let j=i+1;j<hl.length;j++){
+    const a1=LR(hl[i]),a2=LR(hl[j]);if(a1===a2)continue;
+    for(let x=0;x<bl.length;x++)for(let y=x+1;y<bl.length;y++)for(let z=y+1;z<bl.length;z++){
+      const rs=[a1,a2,LR(bl[x]),LR(bl[y]),LR(bl[z])];if(new Set(rs).size<5)continue;
+      rs.sort((p,q)=>q-p);const v=1e6-((((rs[0]*9+rs[1])*9+rs[2])*9+rs[3])*9+rs[4]);if(v>b)b=v;
+    }
+  }
+  return b;
+}
+function lowName(v){let k=1e6-v;const d=[];for(let i=0;i<5;i++){d.unshift(k%9);k=Math.floor(k/9)}return d.map(r=>r===1?'A':r).join('-')+' low'}
+/* one board: each player's hand, and the shares it pays out ([high] or [high half, low half]) */
+function boardShares(st,ids,holeOf,bc,named){
+  const g=gameOf(st);
+  const rows=ids.map(id=>{const p=holeOf(id),v=g==='he'?best([...p,...bc]):bestO(p,bc),lo=g==='o8'?lowO(p,bc):-1;
+    return {id,pair:p,v,lo,name:named?hname(v)+(lo>=0?' · '+lowName(lo):''):''}});
+  let top=-1,lt=-1;rows.forEach(r=>{if(r.v>top)top=r.v;if(r.lo>lt)lt=r.lo});
+  const hi=rows.filter(r=>r.v===top).map(r=>r.id);
+  const shares=lt>=0?[{k:'hi',wt:.5,w:hi},{k:'lo',wt:.5,w:rows.filter(r=>r.lo===lt).map(r=>r.id)}]:[{k:'hi',wt:1,w:hi}];
+  return {rows,shares};
+}
+function handLabel(st,p,bc){const g=gameOf(st);if(g==='he')return hname(best([...p,...bc]));const lo=g==='o8'?lowO(p,bc):-1;return hname(bestO(p,bc))+(lo>=0?' · '+lowName(lo):'')}
+
 /* ---------- engine ---------- */
-function deal(sep,ids){
-  const d=[];for(const r of R)for(const s of 'shdc')d.push(r+s);
+function fullDeck(n){const d=[];for(let k=0;k<(n||1);k++)for(const r of R)for(const x of 'shdc')d.push(r+x+(k?'*':''));return d}
+function deal(sep,ids,game){
+  const hn=(GAMES[game]||GAMES.he).n*3,decks=ids.length*hn+9+(sep?6:2)>52?2:1; // Omaha with 4+ players shuffles two decks together
+  const d=fullDeck(decks);
   for(let i=d.length-1;i>0;i--){const j=rnd(i+1);[d[i],d[j]]=[d[j],d[i]]}
-  const hands={};ids.forEach(id=>hands[id]=d.splice(0,6));
+  const hands={};ids.forEach(id=>hands[id]=d.splice(0,hn));
   const flops=[0,1,2].map(()=>d.splice(0,3));
   const runs=sep?[0,1,2].map(()=>d.splice(0,2)):[d.splice(0,2)];
-  return {hands,flops,runs};
+  return {hands,flops,runs,decks};
 }
 function newHand(st,ids){
-  const sec=deal(st.sep,ids);
+  const sec=deal(st.sep,ids,gameOf(st));
   const chips={...st.chips};ids.forEach(id=>{chips[id]=chips[id]??0});
   sec.hand=st.hand+1;
   return {sec,st:{...st,hand:st.hand+1,phase:'set',inHand:ids,chips,flops:null,runs:null,res:null,hands:null,live:null,step:0,tb:null,tbDone:null}};
@@ -414,15 +478,17 @@ const multOf=(st,n)=>st.autoMult?AUTOM[Math.max(2,Math.min(6,n||seatCount(st)))]
 const multText=st=>st.autoMult?`${multOf(st)}× (auto for ${seatCount(st)} players)`:`${num(st.mult)}×`;
 const is72=p=>!!p&&p.length===2&&[p[0][0],p[1][0]].sort().join('')==='27';
 function showdown(st,sec,arr,over){
-  const ids=st.inHand,stake=st.stake,mult=multOf(st,st.inHand.length);
+  const ids=st.inHand,stake=st.stake,mult=multOf(st,st.inHand.length),n=ids.length;
   const boards=[0,1,2].map(b=>{
     const bc=[...sec.flops[b],...runOf(sec.runs,b)];
-    const rows=ids.map(id=>{const p=arr[id].pairs[arr[id].assign[b]];const v=best([...p,...bc]);return {id,pair:p,v,name:hname(v)}});
-    const top=Math.max(...rows.map(r=>r.v));
-    let win=rows.filter(r=>r.v===top).map(r=>r.id),tied=null;
-    if(over&&over[b]!=null&&win.includes(over[b])){tied=win;win=[over[b]]}
-    const pay={};win.forEach(id=>{pay[id]=cents((ids.length-win.length)*stake/win.length)});
-    return {rows,win,pay,tied};
+    const {rows,shares}=boardShares(st,ids,id=>arr[id].pairs[arr[id].assign[b]],bc,true);
+    let tied=null;
+    if(!isOm(st)&&over&&over[b]!=null&&shares[0].w.includes(over[b])){tied=shares[0].w;shares[0]={...shares[0],w:[over[b]]}}
+    const win=[...new Set(shares.flatMap(x=>x.w))];
+    const pay={};shares.forEach(x=>x.w.forEach(id=>pay[id]=(pay[id]||0)+(n-x.w.length)*x.wt*stake/x.w.length));
+    Object.keys(pay).forEach(id=>pay[id]=cents(pay[id]));
+    const lo=shares.find(x=>x.k==='lo');
+    return {rows,win,pay,tied,shares,hi:shares[0].w,lo:lo?lo.w:null,split:isOm(st)&&shares.some(x=>x.w.length>1)};
   });
   const won={};ids.forEach(id=>won[id]=0);
   let scoop=null;const w=boards[0].win;
@@ -433,10 +499,7 @@ function showdown(st,sec,arr,over){
     ids.forEach(id=>{if(id!==scoop)won[id]=-each});
     won[scoop]=cents((ids.length-1)*each);
   }else{
-    boards.forEach(bd=>{
-      ids.forEach(id=>{if(!bd.win.includes(id))won[id]-=stake});
-      Object.entries(bd.pay).forEach(([id,n])=>won[id]+=n);
-    });
+    boards.forEach(bd=>bd.shares.forEach(x=>ids.forEach(id=>{won[id]+=x.w.includes(id)?(n-x.w.length)*x.wt*stake/x.w.length:-x.wt*stake})));
   }
   // 7-2 bonus: win a board outright (or on its tiebreaker) with a 7-2 pair and every other player pays extra
   const b72=[];
@@ -445,8 +508,12 @@ function showdown(st,sec,arr,over){
     if(!is72(arr[id].pairs[arr[id].assign[b]]))return;
     const x=st.b72*stake;ids.forEach(o=>{if(o!==id){won[o]-=x;won[id]+=x}});bd.bonus72=id;b72.push({id,b,each:x});
   });
+  // round to cents and keep the hand zero-sum (split pots can leave a fraction of a cent)
+  ids.forEach(id=>won[id]=cents(won[id]));
+  const drift=cents(ids.reduce((a,id)=>a+won[id],0));
+  if(drift){const top=ids.reduce((a,id)=>won[id]>won[a]?id:a,ids[0]);won[top]=cents(won[top]-drift)}
   const chips={...st.chips};
-  ids.forEach(id=>{won[id]=cents(won[id]);chips[id]=cents((chips[id]||0)+won[id])});
+  ids.forEach(id=>{chips[id]=cents((chips[id]||0)+won[id])});
   return {boards,won,scoop,chips,stake,mult,b72,pairs:Object.fromEntries(ids.map(id=>[id,arr[id].pairs]))};
 }
 /* reveal: turn and river one card at a time */
@@ -458,12 +525,9 @@ function liveFor(st,sec,arr,step,prev){
   for(let k=1;k<=step;k++){const [ri,ci]=stepPos(sep,k);runs[ri][ci]=sec.runs[ri][ci]}
   const boards=[0,1,2].map(b=>{
     const bc=[...sec.flops[b],...runOf(runs,b).filter(Boolean)];
-    const rows=st.inHand.map(id=>{
-      const p=arr[id].pairs[arr[id].assign[b]],v=best([...p,...bc]);
-      return {id,pair:p,v,name:hname(v),up:false};
-    });
-    const top=Math.max(...rows.map(r=>r.v));
-    return {rows,lead:rows.filter(r=>r.v===top).map(r=>r.id)};
+    const {rows,shares}=boardShares(st,st.inHand,id=>arr[id].pairs[arr[id].assign[b]],bc,true);
+    rows.forEach(r=>r.up=false);
+    return {rows,lead:[...new Set(shares.flatMap(x=>x.w))]};
   });
   const E=equity(st,sec,arr,runs);
   if(E)boards.forEach((bd,b)=>{bd.eq=E.eq[b];bd.tieOnly=E.tieOnly[b]});
@@ -481,49 +545,57 @@ function liveFor(st,sec,arr,step,prev){
 }
 /* equity: chance to win each board (ties shared) and to scoop, from the cards still unseen */
 function equity(st,sec,arr,runs){
-  const ids=st.inHand,sep=runs.length===3;
+  const ids=st.inHand,sep=runs.length===3,om=isOm(st);
   const used=new Set([...ids.flatMap(id=>sec.hands[id]),...sec.flops.flat(),...runs.flat().filter(Boolean)]);
-  const rem=[];for(const r of R)for(const x of 'shdc')if(!used.has(r+x))rem.push(r+x);
+  const rem=fullDeck(sec.decks||1).filter(c=>!used.has(c));
   const holes=[];runs.forEach((r,ri)=>r.forEach((c,ci)=>{if(!c)holes.push([ri,ci])}));
   if(!holes.length)return null;
   const pairOf=(id,b)=>arr[id].pairs[arr[id].assign[b]];
-  const winners=(b,run)=>{const bc=[...sec.flops[b],...run];let top=-1,w=[];for(const id of ids){const v=best([...pairOf(id,b),...bc]);if(v>top){top=v;w=[id]}else if(v===top)w.push(id)}return w};
+  const sharesOf=(b,run)=>boardShares(st,ids,id=>pairOf(id,b),[...sec.flops[b],...run],false).shares;
+  // chance a player takes this board towards a scoop: Hold'em ties go to a tiebreaker (1 in k), Omaha ties are split (no scoop)
+  const take=(sh,id)=>om?(sh.every(x=>x.w.length===1&&x.w[0]===id)?1:0):(sh[0].w.includes(id)?1/sh[0].w.length:0);
   const zero=()=>Object.fromEntries(ids.map(id=>[id,0]));
   const eq=[zero(),zero(),zero()],sc=zero(),solo=[zero(),zero(),zero()];
-  const combos=(k,f)=>{const go=(start,acc)=>{if(acc.length===k){f(acc);return}for(let i=start;i<rem.length;i++)go(i+1,[...acc,rem[i]])};go(0,[])};
+  const addEq=(b,sh,f=1)=>{sh.forEach(x=>x.w.forEach(id=>eq[b][id]+=f*x.wt/x.w.length));const u=new Set(sh.flatMap(x=>x.w));if(u.size===1)solo[b][[...u][0]]+=f};
   let exact=true;
+  const nC=k=>{let x=1;for(let i=0;i<k;i++)x=x*(rem.length-i)/(i+1);return x};
+  const CAP=om?Math.round(2400/ids.length):Infinity; // Omaha hands are slow to score: sample the runouts when there are lots of them
+  const combos=(k,f)=>{
+    if(nC(k)>CAP){exact=false;for(let t=0;t<CAP;t++){const d=rem.slice(),pick=[];for(let i=0;i<k;i++)pick.push(d.splice(Math.floor(Math.random()*d.length),1)[0]);f(pick)}return}
+    const go=(start,acc)=>{if(acc.length===k){f(acc);return}for(let i=start;i<rem.length;i++)go(i+1,[...acc,rem[i]])};go(0,[]);
+  };
   if(!sep){
     const h=holes.length;let N=0;
     combos(h,pick=>{
       const run=runs[0].slice();let j=0;run.forEach((c,i)=>{if(!c)run[i]=pick[j++]});
-      const ws=[0,1,2].map(b=>winners(b,run));
-      ws.forEach((w,b)=>{w.forEach(id=>eq[b][id]+=1/w.length);if(w.length===1)solo[b][w[0]]++});
-      ids.forEach(id=>{let q=1;for(const w of ws){if(!w.includes(id)){q=0;break}q/=w.length}sc[id]+=q});
+      const shs=[0,1,2].map(b=>sharesOf(b,run));
+      shs.forEach((sh,b)=>addEq(b,sh));
+      ids.forEach(id=>{let q=1;for(const sh of shs){q*=take(sh,id);if(!q)break}sc[id]+=q});
       N++;
     });
     ids.forEach(id=>{sc[id]/=N;eq.forEach(e=>e[id]/=N)});
   }else{
     [0,1,2].forEach(b=>{
       const h=runs[b].filter(c=>!c).length;
-      if(!h){const w=winners(b,runs[b]);w.forEach(id=>eq[b][id]=1/w.length);if(w.length===1)solo[b][w[0]]=1;return}
+      if(!h){addEq(b,sharesOf(b,runs[b]));return}
       let N=0;
-      combos(h,pick=>{const run=runs[b].slice();let j=0;run.forEach((c,i)=>{if(!c)run[i]=pick[j++]});const w=winners(b,run);w.forEach(id=>eq[b][id]+=1/w.length);if(w.length===1)solo[b][w[0]]++;N++});
-      ids.forEach(id=>eq[b][id]/=N);
+      combos(h,pick=>{const run=runs[b].slice();let j=0;run.forEach((c,i)=>{if(!c)run[i]=pick[j++]});addEq(b,sharesOf(b,run));N++});
+      ids.forEach(id=>{eq[b][id]/=N;solo[b][id]/=N});
     });
     exact=false;
-    const S=Math.max(300,Math.round(2400/ids.length));
+    const S=om?Math.max(150,Math.round(900/ids.length)):Math.max(300,Math.round(2400/ids.length));
     for(let t=0;t<S;t++){
       const d=rem.slice(),f=runs.map(r=>r.slice());
       holes.forEach(([ri,ci])=>{f[ri][ci]=d.splice(Math.floor(Math.random()*d.length),1)[0]});
-      const ws=[0,1,2].map(b=>winners(b,f[b]));
-      ids.forEach(id=>{let q=1;for(const w of ws){if(!w.includes(id)){q=0;break}q/=w.length}sc[id]+=q});
+      const shs=[0,1,2].map(b=>sharesOf(b,f[b]));
+      ids.forEach(id=>{let q=1;for(const sh of shs){q*=take(sh,id);if(!q)break}sc[id]+=q});
     }
     ids.forEach(id=>sc[id]/=S);
-    // a scoop needs every board: if anyone can't win a board outright, their scoop chance is 0
+    // a scoop needs every board: if anyone can't win a board, their scoop chance is 0
     ids.forEach(id=>{if(eq.some(e=>e[id]===0))sc[id]=0});
   }
   const r4=x=>Math.round(x*1e4)/1e4;
-  const tieOnly=eq.map((e,b)=>ids.filter(id=>e[id]>0&&!solo[b][id]));
+  const tieOnly=eq.map((e,b)=>ids.filter(id=>e[id]>0&&!solo[b][id]&&!(om&&gameOf(st)==='o8')));
   return {tieOnly,eq:eq.map(e=>Object.fromEntries(ids.map(id=>[id,r4(e[id])]))),scoop:Object.fromEntries(ids.map(id=>[id,r4(sc[id])])),exact};
 }
 const pct=p=>{p=Math.max(0,Math.min(1,+p||0));return p===0?'0%':p===1?'100%':p<.005?'<1%':p>.995?'>99%':Math.round(p*100)+'%'};
@@ -554,7 +626,7 @@ function hostReveal(){
 }
 const push=()=>{if(M.mode==='net')commit();else render()};
 /* tiebreaker: a tied board gets a fresh deck, two cards each for the tied players, then flop, turn, river */
-const tiedBoards=st=>[0,1,2].filter(b=>st.live.boards[b].lead.length>1&&!(st.tbDone&&st.tbDone[b]!=null));
+const tiedBoards=st=>isOm(st)?[]:[0,1,2].filter(b=>st.live.boards[b].lead.length>1&&!(st.tbDone&&st.tbDone[b]!=null));
 function finishHand(st){
   const over={};Object.entries(st.tbDone||{}).forEach(([b,d])=>over[b]=d.win);
   const res=showdown(st,M.sec,M.arr,over);
@@ -624,10 +696,10 @@ const money=(n,sign=true)=>{if(typeof M!=='undefined'&&isTour(M.st)){n=Math.roun
 function validArr(hand,a){
   try{
     const flat=a.pairs.flat();
-    const ok=a.pairs.length===3&&a.pairs.every(p=>p.length===2)&&flat.every(isCard)&&[...flat].sort().join()===[...hand].sort().join()&&[...a.assign].sort().join()==='0,1,2';
+    const ok=a.pairs.length===3&&a.pairs.every(p=>p.length===hand.length/3)&&flat.every(isCard)&&[...flat].sort().join()===[...hand].sort().join()&&[...a.assign].sort().join()==='0,1,2';
     if(ok)return a;
   }catch(e){}
-  return {pairs:[hand.slice(0,2),hand.slice(2,4),hand.slice(4,6)],assign:[0,1,2]};
+  const k=hand.length/3;return {pairs:[hand.slice(0,k),hand.slice(k,2*k),hand.slice(2*k)],assign:[0,1,2]};
 }
 
 /* ---------- bots ---------- */
@@ -641,8 +713,28 @@ function pstr(p){
   if(a===b)s+=10+a;if(p[0][1]===p[1][1])s+=2.5;
   const g=Math.abs(a-b);if(g&&g<=2)s+=2-g*.5;return s;
 }
-const botPairs=h=>pairings(h).map(ps=>[ps,ps.reduce((s,p)=>s+pstr(p),0)+rnd(100)/40]).sort((x,y)=>y[1]-x[1])[0][0];
-const botAssign=(pairs,flops)=>PERMS.map(p=>[p,p.reduce((s,pi,b)=>s+score5([...pairs[pi],...flops[b]])/13**5,0)]).sort((x,y)=>y[1]-x[1])[0][0];
+/* Omaha: every way to split twelve cards into three groups of four */
+function groupings(h){
+  const out=[],[a,...r]=h;
+  for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++)for(let k=j+1;k<r.length;k++){
+    const g1=[a,r[i],r[j],r[k]],rest=r.filter((_,x)=>x!==i&&x!==j&&x!==k),[b,...r2]=rest;
+    for(let x=0;x<r2.length;x++)for(let y=x+1;y<r2.length;y++)for(let z=y+1;z<r2.length;z++)
+      out.push([g1,[b,r2[x],r2[y],r2[z]],r2.filter((_,q)=>q!==x&&q!==y&&q!==z)]);
+  }
+  return out;
+}
+function gstr(g,lo){
+  const rs=g.map(c=>R.indexOf(c[0]));let s=rs.reduce((a,r)=>a+r,0)*.5;
+  const cnt={};rs.forEach(r=>cnt[r]=(cnt[r]||0)+1);Object.entries(cnt).forEach(([r,n])=>{if(n===2)s+=6+(+r)*.5;if(n>=3)s-=4});
+  const su={};g.forEach(c=>su[c[1]]=(su[c[1]]||0)+1);Object.values(su).forEach(n=>{if(n===2)s+=3;if(n>=3)s+=1});
+  const u=[...new Set(rs)].sort((a,b)=>a-b);for(let i=1;i<u.length;i++){const gp=u[i]-u[i-1];if(gp===1)s+=2;else if(gp===2)s+=1}
+  if(lo){const ls=new Set(g.map(LR).filter(r=>r<=5));s+=ls.size*2;if(ls.has(1))s+=3}
+  return s;
+}
+const botPairs=(h,game)=>h.length===12?groupings(h).map(gs=>[gs,gs.reduce((s,g)=>s+gstr(g,game==='o8'),0)+rnd(100)/40]).sort((x,y)=>y[1]-x[1])[0][0]
+  :pairings(h).map(ps=>[ps,ps.reduce((s,p)=>s+pstr(p),0)+rnd(100)/40]).sort((x,y)=>y[1]-x[1])[0][0];
+const botAssign=(pairs,flops,game)=>PERMS.map(p=>[p,p.reduce((s,pi,b)=>{const g=pairs[pi];if(g.length===2)return s+score5([...g,...flops[b]])/13**5;
+  let x=bestO(g,flops[b])/13**5;if(game==='o8'){const l=lowO(g,flops[b]);if(l>=0)x+=.4+l/2e6}return s+x},0)]).sort((x,y)=>y[1]-x[1])[0][0];
 
 /* ---------- state ---------- */
 const M={mode:null,st:null,me:null,hand:null,draft:null,loc:{},sec:null,bot:null,arr:{},conns:{},peer:null,host:null,code:null,link:'',isHost:false,retries:0};
@@ -715,8 +807,8 @@ function statusText(){
   const st=M.st;
   if(M.mode==='net'&&M.link&&M.link!=='open')return M.link==='lost'?'Lost the connection to the host. Reconnecting…':M.link==='connecting'?'Connecting…':M.link;
   if(st.phase==='lobby')return M.mode==='net'?(M.isHost?'Share your game code. Deal when everyone has joined.':`Waiting for ${nm(st.host)} to deal.`):'Ready to deal.';
-  if(st.phase==='set'){const n=waitingOn('set');return `Hand ${st.hand}: set your pairs. Waiting on ${n} player${n===1?'':'s'}.`}
-  if(st.phase==='assign'){const n=waitingOn('asg');return `Hand ${st.hand}: put one pair on each flop. Waiting on ${n} player${n===1?'':'s'}.`}
+  if(st.phase==='set'){const n=waitingOn('set');return `Hand ${st.hand}: set your ${U(st).many}. Waiting on ${n} player${n===1?'':'s'}.`}
+  if(st.phase==='assign'){const n=waitingOn('asg');return `Hand ${st.hand}: put one ${U(st).one} on each flop. Waiting on ${n} player${n===1?'':'s'}.`}
   if(st.phase==='reveal'){const sw=scoopWatch(st);return `Hand ${st.hand}: ${st.auto?'dealing':M.mode==='practice'||dealerOf(st)===M.me?'you deal':nm(dealerOf(st))+' deals'} the ${nextLabel(st)}.`+(sw?` Scoop alert: ${nm(sw)} leads every board!`:'')}
   if(st.phase==='tiebreak'&&st.tb){const tb=st.tb;return `Hand ${st.hand}: tiebreaker for board ${tb.b+1}${tb.round>1?' (round '+tb.round+')':''}.`+(tb.step<3?` ${st.auto?'Dealing':M.isHost?'You deal':nm(st.host)+' deals'} the ${['flop','turn','river'][tb.step]}.`:tb.win.length>1?' Tied again!':` ${nm(tb.win[0])} wins the board.`)}
   if(st.phase==='show'&&isTour(st)&&st.tour.done){const w=Object.keys(st.tour.places).find(id=>st.tour.places[id]===1);return `${nm(w)==='You'?'You win':nm(w)+' wins'} the tournament!`}
@@ -734,12 +826,12 @@ function rBoards(){
     let below='';
     if(ph==='assign'&&inMe()&&fl){
       const pi=d.assign[b],p=pi!=null?d.pairs[pi]:null;
-      below=p&&p.length===2?`<div class="slot full"><span class="tag">${'ABC'[pi]}</span><span class="mini">${p.map(c=>card(c)).join('')}</span><span>${esc(hname(score5([...p,...fl])))}</span></div>`
-        :`<div class="slot">${picking?(d.sel!=null?'Tap to put pair '+'ABC'[d.sel]+' here':'Choose a pair below, then tap here'):'No pair'}</div>`;
+      below=p&&p.length===holeN(st)?`<div class="slot full"><span class="tag">${'ABC'[pi]}</span><span class="mini">${p.map(c=>card(c)).join('')}</span><span>${esc(handLabel(st,p,fl))}</span></div>`
+        :`<div class="slot">${picking?(d.sel!=null?`Tap to put ${U(st).one} ${'ABC'[d.sel]} here`:`Choose a ${U(st).one} below, then tap here`):'No '+U(st).one}</div>`;
     }
     if((ph==='show'&&res&&res.boards&&res.boards[b])||((ph==='reveal'||ph==='tiebreak')&&st.live))below=rowsHTML(b);
     const sepR=ph==='reveal'&&st.runs&&st.runs.length===3,act=sepR?stepPos(true,(st.step||0)+1)[0]:-1,done=sepR&&run&&run[0]&&run[1];
-    return `<article class="board ${picking?'pick':''} ${act===b||(ph==='tiebreak'&&st.tb.b===b)?'active':''}" ${picking?`data-act="bd" data-b="${b}" role="button" tabindex="0"`:''}><h3><span>Board ${b+1}</span><span>${ph==='set'?'Flop after pairs lock':ph==='reveal'?(done?'Board complete':act===b?'Dealing now':'Chance to win'):ph==='tiebreak'?(st.tb.b===b?'Tiebreaker now':st.tbDone&&st.tbDone[b]!=null?'Won on tiebreaker':st.live.boards[b].lead.length>1?'Tiebreaker to come':'Board complete'):''}</span></h3><div class="cards">${cs}</div>${below}</article>`;
+    return `<article class="board ${picking?'pick':''} ${act===b||(ph==='tiebreak'&&st.tb.b===b)?'active':''}" ${picking?`data-act="bd" data-b="${b}" role="button" tabindex="0"`:''}><h3><span>Board ${b+1}</span><span>${ph==='set'?`Flop after ${U(st).many} lock`:ph==='reveal'?(done?'Board complete':act===b?'Dealing now':'Chance to win'):ph==='tiebreak'?(st.tb.b===b?'Tiebreaker now':st.tbDone&&st.tbDone[b]!=null?'Won on tiebreaker':st.live.boards[b].lead.length>1?'Tiebreaker to come':'Board complete'):''}</span></h3><div class="cards">${cs}</div>${below}</article>`;
   }).join('');
 }
 const seen=new Set();
@@ -755,12 +847,14 @@ function rowsHTML(b){
   const tbw=st.tbDone&&st.tbDone[b]!=null?st.tbDone[b].win:null;
   const lead=res?res.win:tbw!=null?[tbw]:live.lead;
   const tbNote=res&&res.tied?`<p class="tbn">Tied, so ${res.win[0]===M.me?'you':esc(nm(res.win[0]))} won it on a tiebreaker${st.tbDone&&st.tbDone[b]&&st.tbDone[b].log.length>1?' after '+st.tbDone[b].log.length+' rounds':''}.</p>`:'';
-  return tbNote+`<ul class="res">${rows.map(r=>{
+  const hlNote=res&&gameOf(st)==='o8'?`<p class="tbn">${res.lo?'Split between the best high and the best low hand.':'No low hand qualified, so the high hand takes the whole board.'}</p>`:res&&res.split?`<p class="tbn">Tied, so the board is split.</p>`:'';
+  const hlTag=id=>{if(!res||!res.lo)return '';const h=res.hi.includes(id),l=res.lo.includes(id);return h&&l?' <em class="tieo">wins high and low</em>':h?' <em class="tieo">wins high</em>':l?' <em class="tieo">wins low</em>':''};
+  return tbNote+hlNote+`<ul class="res ${isOm(st)?'four':''}">${rows.map(r=>{
     const complete=!!(st.runs&&runOf(st.runs,b).every(Boolean));
     const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up&&(!complete||(w&&lead.length===1&&!(res&&res.tied)&&tbw==null));
     const e=!res&&live.eq?Math.max(0,Math.min(1,+live.eq[r.id]||0)):null;
     const tag=res?(w?(res.pay[r.id]==null?'<b>Scoop</b>':`<b>${money(res.pay[r.id])}</b>`):''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':tbw!=null?'Won tiebreaker':'Leading'}</b>`:'');
-    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}${res&&res.bonus72===r.id?' <em class="b72t">7-2 bonus!</em>':''}${e!=null&&live.tieOnly&&live.tieOnly.includes(r.id)?' <em class="tieo">can only tie: needs a tiebreaker</em>':''}</span>${tag}</li>`;
+    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}${res&&res.bonus72===r.id?' <em class="b72t">7-2 bonus!</em>':''}${hlTag(r.id)}${e!=null&&live.tieOnly&&live.tieOnly.includes(r.id)?' <em class="tieo">can only tie: needs a tiebreaker</em>':''}</span>${tag}</li>`;
   }).join('')}</ul>`;
 }
 function scoopChances(st){
@@ -775,7 +869,7 @@ function rReveal(){
   const lbl=nextLabel(st);
   const act=st.auto?`<p class="dealing">Dealing the ${esc(lbl)}…</p>`:mine?`<button class="btn go big" data-act="reveal" data-step="${st.step+1}">Deal the ${esc(lbl)}</button>`:`<p class="dealing">Waiting for ${esc(nm(dl))} to deal the ${esc(lbl)}…</p>`;
   return `${sw?`<p class="alert">Scoop alert! ${esc(nm(sw))} ${sw===M.me?'lead':'leads'} all three boards.</p>`:''}
-    <h3>${st.step?'Next card':'Everyone’s pairs are face up'}</h3>
+    <h3>${st.step?'Next card':'Everyone’s '+U(st).many+' are face up'}</h3>
     <p class="note">The percentage beside each player is their chance to win that board from here (poker players call it <em>equity</em>), worked out from every card that could still come. Watch it swing as each card lands. <strong>takes the lead!</strong> marks a player who the turn has just made the favourite to win that board. <button class="linkbtn" data-act="learn" data-to="l-equity">What is equity?</button></p>
     ${scoopChances(st)}
     <div class="dealbar">${act}</div>`;
@@ -828,26 +922,26 @@ function rRack(){
     const mine=(r.pairs&&r.pairs[M.me])||[];
     return `${r.scoop!=null?`<p class="scoop">Scoop!<span>${esc(nm(r.scoop))} won all three boards! That pays ${num(r.mult||st.mult)}× the bet: ${money(scoopEach(st,r.stake||st.stake,r.mult||st.mult),false)} from each other player${st.inHand.length>2?`, ${money(scoopEach(st,r.stake||st.stake,r.mult||st.mult)*(st.inHand.length-1),false)} in total`:''}.</span></p>`:''}${(r.b72||[]).map(x=>`<p class="scoop b72">7-2 bonus!<span>${esc(nm(x.id))} won board ${x.b+1} with 7-2: ${money(x.each,false)} extra from each other player.</span></p>`).join('')}
       <h3>${net>0?'You won '+money(net,false):net<0?'You lost '+money(net,false):'You broke even'}</h3>
-      <div class="pairs">${mine.map((p,i)=>`<div class="pair full"><span class="tag">${'ABC'[i]}</span><div class="two">${p.map(c=>card(c)).join('')}</div><small>${r.boards.some(b=>b.win.includes(M.me)&&b.rows.some(x=>x.id===M.me&&x.pair.join()===p.join()))?'Won its board':'Lost its board'}</small></div>`).join('')}</div>
+      <div class="pairs ${isOm(st)?'four':''}">${mine.map((p,i)=>`<div class="pair full"><span class="tag">${'ABC'[i]}</span><div class="two">${p.map(c=>card(c)).join('')}</div><small>${(()=>{const bd=r.boards.find(b=>b.rows.some(x=>x.id===M.me&&x.pair.join()===p.join()));if(!bd||!bd.win.includes(M.me))return 'Lost its board';const all=bd.shares?bd.shares.every(x=>x.w.includes(M.me)):true,solo=bd.shares?bd.shares.every(x=>x.w.length===1):true;return all&&solo?'Won its board':'Won part of its board'})()}</small></div>`).join('')}</div>
       <p class="note">${st.host===M.me?'Deal the next hand when everyone is ready.':'Waiting for the host to deal the next hand.'}</p>`;
   }
   if(!hand)return `<h3>Your hand</h3><p>Getting your cards…</p>`;
   if(ph==='set'){
     const locked=lockedOf(M.me,'set');
     const placed=d.pairs.flat();
-    const full=placed.length===6;
-    return `<h3>${locked?'Pairs locked':'Make three pairs'}</h3>
-      ${locked?'':`<p class="note">Tap a card to put it in the next empty spot. Tap a pair to take its cards back.</p>`}
+    const full=placed.length===hand.length,u=U(st),hn=holeN(st);
+    return `<h3>${locked?u.Many+' locked':'Make three '+u.many}</h3>
+      ${locked?'':`<p class="note">Tap a card to put it in the next empty spot. Tap a ${u.one} to take its cards back.${isOm(st)?' Each board will use exactly two cards from the group you put on it.':''}</p>`}
       ${locked?'':`<div class="hand">${hand.map(c=>placed.includes(c)?card(c,'used'):cardBtn(c,'','data-act="hc" data-c="'+c+'"')).join('')}</div>`}
-      <div class="pairs">${d.pairs.map((p,i)=>`<button class="pair ${p.length===2?'full':''}" data-act="pr" data-i="${i}" ${locked?'disabled':''}><span class="tag">${'ABC'[i]}</span><div class="two">${card(p[0])}${card(p[1])}</div></button>`).join('')}</div>
-      ${locked?`<p class="note">Waiting for the other players to lock their pairs.</p>`:`<button class="btn go" data-act="lockSet" ${full?'':'disabled'}>Lock my pairs</button>`}`;
+      <div class="pairs ${hn===4?'four':''}">${d.pairs.map((p,i)=>`<button class="pair ${p.length===hn?'full':''}" data-act="pr" data-i="${i}" ${locked?'disabled':''}><span class="tag">${'ABC'[i]}</span><div class="two">${[...Array(hn)].map((_,k)=>card(p[k])).join('')}</div></button>`).join('')}</div>
+      ${locked?`<p class="note">Waiting for the other players to lock their ${u.many}.</p>`:`<button class="btn go" data-act="lockSet" ${full?'':'disabled'}>Lock my ${u.many}</button>`}`;
   }
   if(ph==='assign'){
     const locked=lockedOf(M.me,'asg');
     const full=d.assign.every(x=>x!=null);
-    return `<h3>${locked?'Boards locked':'Put one pair on each board'}</h3>
-      ${locked?'':`<p class="note">Choose a pair, then tap a board. Tap another board to swap.</p>`}
-      <div class="pairs">${d.pairs.map((p,i)=>{const b=d.assign.indexOf(i);return `<button class="pair full ${d.sel===i?'sel':''}" data-act="sel" data-i="${i}" ${locked?'disabled':''}><span class="tag">${'ABC'[i]}</span><div class="two">${p.map(c=>card(c)).join('')}</div><small>${b>=0?'On board '+(b+1):'Not placed'}</small></button>`}).join('')}</div>
+    return `<h3>${locked?'Boards locked':`Put one ${U(st).one} on each board`}</h3>
+      ${locked?'':`<p class="note">Choose a ${U(st).one}, then tap a board. Tap another board to swap.</p>`}
+      <div class="pairs ${isOm(st)?'four':''}">${d.pairs.map((p,i)=>{const b=d.assign.indexOf(i);return `<button class="pair full ${d.sel===i?'sel':''}" data-act="sel" data-i="${i}" ${locked?'disabled':''}><span class="tag">${'ABC'[i]}</span><div class="two">${p.map(c=>card(c)).join('')}</div><small>${b>=0?'On board '+(b+1):'Not placed'}</small></button>`}).join('')}</div>
       ${locked?`<p class="note">Waiting for the other players.</p>`:`<button class="btn go" data-act="lockAsg" ${full?'':'disabled'}>Lock my boards</button>`}`;
   }
   return '';
@@ -859,7 +953,7 @@ function rPlayers(){
   const li=ids.map(id=>{
     const inh=st.inHand.includes(id),away=st.away&&st.away[id],bench=st.bench&&st.bench[id];
     let s=away?'Disconnected':bench?'Sitting out':inh?'':'Next hand';
-    if(inh&&!away&&st.phase==='set')s=lockedOf(id,'set')?'Pairs locked':'Making pairs…';
+    if(inh&&!away&&st.phase==='set')s=lockedOf(id,'set')?U(st).Many+' locked':'Making '+U(st).many+'…';
     if(inh&&!away&&st.phase==='assign')s=lockedOf(id,'asg')?'Boards locked':'Choosing boards…';
     if(inh&&st.phase==='reveal'&&st.live){const n=st.live.boards.filter(b=>b.lead.includes(id)).length;s=n?`Leading ${n} board${n>1?'s':''}`:'Behind'}
     if(inh&&st.phase==='tiebreak'&&st.tb)s=st.tb.players.includes(id)?'In the tiebreaker':'Watching tiebreaker';
@@ -869,7 +963,7 @@ function rPlayers(){
     const badge=M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':'';
     return `<li><span class="nm">${esc(nm(id))}</span>${badge}<span class="st">${esc(s)}</span><span class="ch ${(st.chips[id]||0)<0?'neg':''}">${money(st.chips[id])}</span>${btn}</li>`;
   }).join('');
-  return `<h3>Players</h3><p class="stk">Stakes: <strong>${money(st.stake,false)}</strong> a board · scoop <strong>${money(scoopEach(st,st.stake,multOf(st)),false)}</strong> from each player${st.autoMult?` (${multOf(st)}× auto)`:''}${st.b72?` · 7-2 bonus on`:''}</p><ul class="plist">${li}</ul>`;
+  return `<h3>Players</h3><p class="stk">${isOm(st)?GAMES[gameOf(st)].name+' · ':''}Stakes: <strong>${money(st.stake,false)}</strong> a board · scoop <strong>${money(scoopEach(st,st.stake,multOf(st)),false)}</strong> from each player${st.autoMult?` (${multOf(st)}× auto)`:''}${st.b72?` · 7-2 bonus on`:''}</p><ul class="plist">${li}</ul>`;
 }
 const STAKES=[0.25,0.5,1,2,3,4,5,10,15,20,25,50,100];
 const stakeIdx=v=>{let bi=0;STAKES.forEach((x,i)=>{if(Math.abs(x-v)<Math.abs(STAKES[bi]-v))bi=i});return bi};
@@ -880,16 +974,17 @@ function rHost(){
   if(isTour(st))return rHostTour();
   if(st.host!==M.me){
     box.dataset.sig='';
-    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${multText(st)}${st.b72?`, 7-2 bonus ${st.b72}× the bet`:''}, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the host'}.</p></div>`;
+    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting ${GAMES[gameOf(st)].name}. ${money(st.stake,false)} a board, scoops pay ${multText(st)}${st.b72?`, 7-2 bonus ${st.b72}× the bet`:''}, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the host'}.</p></div>`;
     return;
   }
   const canDeal=st.phase==='lobby'||st.phase==='show';
-  const sig=[st.phase,st.stake,st.mult,st.autoMult,seatCount(st),st.b72,st.sep,st.auto,canDeal].join();
+  const sig=[gameOf(st),st.phase,st.stake,st.mult,st.autoMult,seatCount(st),st.b72,st.sep,st.auto,canDeal].join();
   if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
   box.dataset.sig=sig;
   box.innerHTML=`<div class="opts">
     <div class="row"><button class="btn go" data-act="deal" ${canDeal?'':'disabled'}>${st.hand?'Deal next hand':'Deal first hand'}</button>
     ${!canDeal?'<button class="btn sm" data-act="cancel">Cancel hand</button>':''}</div>
+    ${gameSelect(st,!canDeal)}
     <div class="stakebox">
       <label for="oStake" class="sl"><span>Stakes</span><strong id="stakeLbl">${money(st.stake,false)} a board</strong></label>
       <input type="range" id="oStake" min="0" max="${STAKES.length-1}" step="1" value="${stakeIdx(st.stake)}" aria-valuetext="${money(st.stake,false)} a board">
@@ -899,7 +994,7 @@ function rHost(){
       <label for="oAutoMult">Set the multiplier by number of players<input type="checkbox" id="oAutoMult" ${st.autoMult?'checked':''}></label>
       <p class="note" id="stakeNote" style="margin:0">${stakeText(st.stake,multOf(st))}</p>
       ${st.autoMult?'<p class="note" style="margin:0">Auto: 2 players 5×, 3 players 10×, 4 players 15×, 5 players 25×, 6 players 35×. Scoops get much rarer as more people play.</p>':''}
-      ${b72Select(st)}
+      ${isOm(st)?'':b72Select(st)}
       <p class="note" style="margin:0">You can change these at any time. They apply to the hand being played and every hand after it.</p>
     </div>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
@@ -923,6 +1018,7 @@ document.addEventListener('click',async e=>{
     const q=new URLSearchParams(location.search);q.set('v',Date.now());location.replace(location.pathname+'?'+q);return;
   }
   if(a==='fmt'){setFmt(el.dataset.f);return}
+  if(a==='game'){setGame(el.dataset.g);return}
   if(a==='newTour'){if(!confirmBtn(el,'Tap again to start over'))return;return newTour()}
   if(a==='practice')return startPractice(+$('#nbots').value);
   if(a==='host'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}lsSet('scoop.name',n);return hostGame(n)}
@@ -934,7 +1030,7 @@ document.addEventListener('click',async e=>{
     if(M.mode==='net'&&M.isHost&&!confirmBtn(el,'Tap again to end'))return;
     leaveNet();M.mode=null;M.st=null;render();return;
   }
-  if(a==='hc'){const c=el.dataset.c;const p=d.pairs.find(p=>p.length<2);if(p&&!d.pairs.flat().includes(c))p.push(c);render();return}
+  if(a==='hc'){const c=el.dataset.c;const p=d.pairs.find(p=>p.length<holeN(M.st));if(p&&!d.pairs.flat().includes(c))p.push(c);render();return}
   if(a==='pr'){d.pairs[+el.dataset.i]=[];render();return}
   if(a==='sel'){d.sel=+el.dataset.i;render();return}
   if(a==='bd'){
@@ -993,6 +1089,7 @@ document.addEventListener('change',e=>{
   const st=M.st;if(!st||st.host!==M.me)return;
   const n=(v,lo,hi,def)=>{v=Math.round(+v);return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):def};
   if(e.target.id==='oStake'){const v=STAKES[n(e.target.value,0,STAKES.length-1,6)];if(v!==st.stake)setState({...st,stake:v})}
+  if(e.target.id==='oGame'&&GAMES[e.target.value]&&(st.phase==='lobby'||st.phase==='show')&&!(isTour(st)&&st.tour.entrants))setState({...st,game:e.target.value});
   if(e.target.id==='oAutoMult')setState({...st,autoMult:e.target.checked});
   if(e.target.id==='oB72')setState({...st,b72:n(e.target.value,0,10,0)});
   if(e.target.id==='oMult'){const v=n(e.target.value,1,20,10);if(v!==st.mult)setState({...st,mult:v})}
@@ -1018,7 +1115,7 @@ function startPractice(nb){
   leaveNet();
   M.mode='practice';M.me='you';M.draft=null;M.isHost=true;
   const ids=['you'],names={you:'You'};for(let i=0;i<nb;i++){ids.push('b'+i);names['b'+i]=BOTS[i]}
-  M.st={hand:0,phase:'lobby',host:'you',stake:5,mult:10,sep:true,v:2,chips:{},order:ids,inHand:[],names,locks:{},away:{},bench:{}};
+  M.st={hand:0,phase:'lobby',host:'you',game:GAME,stake:5,mult:10,sep:true,v:2,chips:{},order:ids,inHand:[],names,locks:{},away:{},bench:{}};
   if(FMT==='tour'){M.st=newTourState(M.st);render();return}
   pDeal();
 }
@@ -1027,9 +1124,9 @@ function pDeal(){
   if(isTour(base)){if(base.tour.done)return;ids=tourIds(base,ids);if(ids.length<2)return;base=tourDeal(base,ids);levelToast(M.st,base)}
   const {sec,st}=newHand(base,ids);
   M.sec=sec;M.st=st;M.loc={};M.hand={n:st.hand,cards:sec.hands.you};
-  M.bot={};st.inHand.forEach(id=>{if(id!=='you')M.bot[id]={pairs:botPairs(sec.hands[id])}});
+  M.bot={};st.inHand.forEach(id=>{if(id!=='you')M.bot[id]={pairs:botPairs(sec.hands[id],gameOf(st))}});
   if(!st.inHand.includes('you')){ // knocked out of a practice tournament: the computer players play on while you watch
-    M.arr={};Object.entries(M.bot).forEach(([id,b])=>{b.assign=botAssign(b.pairs,sec.flops);M.arr[id]=b});
+    M.arr={};Object.entries(M.bot).forEach(([id,b])=>{b.assign=botAssign(b.pairs,sec.flops,gameOf(st));M.arr[id]=b});
     setTimeout(()=>{M.st={...M.st,phase:'assign',flops:sec.flops};enterReveal();render()},600);
   }
   render();
@@ -1037,7 +1134,7 @@ function pDeal(){
 function pLockSet(){
   M.loc.set=M.st.hand;render();
   setTimeout(()=>{M.st={...M.st,phase:'assign',flops:M.sec.flops};
-    Object.values(M.bot).forEach(b=>b.assign=botAssign(b.pairs,M.sec.flops));
+    Object.values(M.bot).forEach(b=>b.assign=botAssign(b.pairs,M.sec.flops,gameOf(M.st)));
     M.draft.sel=0;render()},500);
 }
 function pLockAsg(){
@@ -1047,13 +1144,13 @@ function pLockAsg(){
 }
 
 /* ---------- online: host ---------- */
-const okPairs=(hand,p)=>{try{const f=p.flat();return p.length===3&&p.every(x=>Array.isArray(x)&&x.length===2)&&f.every(isCard)&&[...f].sort().join()===[...hand].sort().join()}catch(e){return false}};
+const okPairs=(hand,p)=>{try{const f=p.flat();return p.length===3&&p.every(x=>Array.isArray(x)&&x.length===hand.length/3)&&f.every(isCard)&&[...f].sort().join()===[...hand].sort().join()}catch(e){return false}};
 const okAssign=a=>Array.isArray(a)&&a.length===3&&[...a].sort().join()==='0,1,2';
 function makeCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';let s='';for(let i=0;i<5;i++)s+=A[rnd(A.length)];return s}
 function hostGame(name){
   leaveNet();
   M.mode='net';M.isHost=true;M.me=myTok;M.arr={};M.sec=null;M.hand=null;M.draft=null;
-  const base={hand:0,phase:'lobby',host:myTok,stake:5,mult:10,sep:true,v:2,chips:{[myTok]:0},order:[myTok],inHand:[],names:{[myTok]:name},locks:{},away:{},bench:{}};
+  const base={hand:0,phase:'lobby',host:myTok,game:GAME,stake:5,mult:10,sep:true,v:2,chips:{[myTok]:0},order:[myTok],inHand:[],names:{[myTok]:name},locks:{},away:{},bench:{}};
   startHostPeer(makeCode(),FMT==='tour'?newTourState(base):base);
 }
 function resumeHost(){
@@ -1173,10 +1270,11 @@ function onClientMsg(m){
   const st={order:[],inHand:[],chips:{},names:{},locks:{},away:{},bench:{},stake:5,mult:10,...m.st};
   if(!Array.isArray(st.inHand)||!Array.isArray(st.order))return;
   const old=M.st;
+  if(old&&gameOf(old)!==gameOf(st))toast(`Now playing ${GAMES[gameOf(st)].name}.`);
   if(old&&isTour(st)&&old.stake!==st.stake&&st.hand>old.hand)toast(`Level ${(st.level||0)+1}: bets are now ${st.stake} a board.`);
   else if(old&&!isTour(st)&&(old.stake!==st.stake||old.mult!==st.mult||old.autoMult!==st.autoMult||old.b72!==st.b72))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(scoopEach(st,st.stake,multOf(st)),false)} from each player${st.b72?`, 7-2 bonus ${st.b72}× the bet`:''}.`);
   M.st=st;M.me=m.you;
-  if(Array.isArray(m.hand)&&m.hand.length===6&&m.hand.every(isCard))M.hand={n:st.hand,cards:m.hand};
+  if(Array.isArray(m.hand)&&(m.hand.length===6||m.hand.length===12)&&m.hand.every(isCard))M.hand={n:st.hand,cards:m.hand};
   const d=ensureDraft(),mine=m.mine;
   if(mine&&Array.isArray(mine.pairs)&&!d.pairs.flat().length&&lockedOf(M.me,'set'))d.pairs=mine.pairs;
   if(mine&&okAssign(mine.assign)&&lockedOf(M.me,'asg'))d.assign=mine.assign;
@@ -1233,6 +1331,13 @@ function prizeList(n,buyin){
 }
 const payText=(n,buyin)=>buyin?prizeList(n,buyin).map((v,i)=>`${ord(i+1)} ${usd(v)}`).join(', '):'no money, just bragging rights';
 let FMT=lsGet('scoop.fmt')==='tour'?'tour':'cash';
+let GAME=GAMES[lsGet('scoop.game')]?lsGet('scoop.game'):'he';
+function setGame(g){
+  GAME=GAMES[g]?g:'he';lsSet('scoop.game',GAME);
+  document.querySelectorAll('.seg[data-act=game]').forEach(b=>{const on=b.dataset.g===GAME;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+  $('#gameNote').textContent={he:"Hold'em: six cards, three pairs. Each board uses your pair plus the five shared cards.",om:'Omaha: twelve cards, three groups of four. Each board must use exactly two cards from your group and three from the board.',o8:'Omaha Hi/Lo: Omaha, but each board is split between the best high hand and the best low hand (eight or lower). Scooping a board means winning both halves.'}[GAME];
+}
+const gameSelect=(st,dis)=>`<label for="oGame">Game<select id="oGame" ${dis?'disabled':''}>${Object.keys(GAMES).map(k=>`<option value="${k}" ${k===gameOf(st)?'selected':''}>${GAMES[k].name}</option>`).join('')}</select></label>`;
 function setFmt(f){
   FMT=f==='tour'?'tour':'cash';lsSet('scoop.fmt',FMT);
   document.querySelectorAll('.seg[data-act=fmt]').forEach(b=>{const on=b.dataset.f===FMT;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
@@ -1260,7 +1365,7 @@ function newTour(){
 function settleTour(st,ns){
   const res={...ns.res},ids=st.inHand,start=st.chips,net=res.won,won={};
   let pot=0,capped=false;
-  ids.forEach(id=>{won[id]=0;if(net[id]<0){const p=Math.min(-net[id],start[id]||0);if(p<-net[id])capped=true;won[id]=-p;pot+=p}});
+  ids.forEach(id=>{won[id]=0;const owe=Math.round(-net[id]);if(owe>0){const p=Math.min(owe,start[id]||0);if(p<owe)capped=true;won[id]=-p;pot+=p}});
   const pos=ids.filter(id=>net[id]>0),tot=pos.reduce((a,id)=>a+net[id],0);
   let given=0;pos.forEach(id=>{won[id]=Math.floor(pot*net[id]/tot);given+=won[id]});
   [...pos].sort((a,b)=>net[b]-net[a]).forEach(id=>{if(given<pot){won[id]++;given++}});
@@ -1296,7 +1401,7 @@ function renderTourBar(st){
   if(!t.entrants){lv=`<strong>Tournament</strong> · starts at <strong>${LEVELS[0]}</strong> a board · everyone gets <strong>${(T_BETS*LEVELS[0]).toLocaleString()}</strong> chips`}
   else{
     const L=st.level||0,inLvl=(st.hand-t.start-1)%t.per,rem=t.per-inLvl-1;
-    lv=`<strong>Level ${L+1}</strong> · <strong>${st.stake}</strong> a board · scoop <strong>${(st.stake*multOf(st)).toLocaleString()}</strong> from each player`;
+    lv=`${isOm(st)?GAMES[gameOf(st)].name+' · ':''}<strong>Level ${L+1}</strong> · <strong>${st.stake}</strong> a board · scoop <strong>${(st.stake*multOf(st)).toLocaleString()}</strong> from each player`;
     if(!t.done)next=rem>0?` · ${rem} more hand${rem>1?'s':''} at this level`:L<ladder(t).length-1?` · bets go up to ${ladder(t)[L+1].toLocaleString()} next hand`:'';
   }
   const pool=n?`<span class="pz">Prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · ${payText(n,t.buyin)}`:''}</span>`:'';
@@ -1336,7 +1441,7 @@ function rPlayersTour(){
   const status=id=>{
     const inh=st.inHand.includes(id),away=st.away&&st.away[id],bench=st.bench&&st.bench[id];
     let s=away?'Disconnected':bench?'Sitting out':inh?'':t.entrants?'Waiting':'Ready';
-    if(inh&&!away&&st.phase==='set')s=lockedOf(id,'set')?'Pairs locked':'Making pairs…';
+    if(inh&&!away&&st.phase==='set')s=lockedOf(id,'set')?U(st).Many+' locked':'Making '+U(st).many+'…';
     if(inh&&!away&&st.phase==='assign')s=lockedOf(id,'asg')?'Boards locked':'Choosing boards…';
     if(inh&&st.phase==='reveal'&&st.live){const n=st.live.boards.filter(b=>b.lead.includes(id)).length;s=n?`Leading ${n} board${n>1?'s':''}`:'Behind'}
     if(inh&&st.phase==='tiebreak'&&st.tb)s=st.tb.players.includes(id)?'In the tiebreaker':'Watching tiebreaker';
@@ -1358,15 +1463,15 @@ function rHostTour(){
   const ready=M.mode==='net'?st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).length:st.order.length;
   const n=started?t.entrants.length:Math.max(2,Math.min(6,ready));
   const info=`Buy-in <strong>${usd(t.buyin)}</strong> · ${started?'':'with '+n+' players, '}prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · pays ${payText(n,t.buyin)}`:''}. ${(SPEEDS[t.speed]||SPEEDS.std).name} structure (${(SPEEDS[t.speed]||SPEEDS.std).note}): bets go up every ${t.per} hand${t.per>1?'s':''}: ${ladder(t).slice(0,7).join(', ')}… Bets reach 100 a board around hand ${reach100(t)}. Scoop pays ${multText(st)} the bet from each player${st.b72?`; 7-2 bonus ${st.b72}× the bet`:''}.`;
-  if(st.host!==M.me){box.dataset.sig='';box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting this tournament. ${info}</p></div>`;return}
+  if(st.host!==M.me){box.dataset.sig='';box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting this ${GAMES[gameOf(st)].name} tournament. ${info}</p></div>`;return}
   const canDeal=(st.phase==='lobby'||st.phase==='show')&&!t.done;
-  const sig=['T',st.phase,t.buyin,t.per,t.speed,st.mult,st.autoMult,st.b72,st.sep,st.auto,canDeal,started,t.done,n].join();
+  const sig=['T',gameOf(st),st.phase,t.buyin,t.per,t.speed,st.mult,st.autoMult,st.b72,st.sep,st.auto,canDeal,started,t.done,n].join();
   if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
   box.dataset.sig=sig;
   const opt=(id,label,vals,cur,fmt)=>`<label for="${id}">${label}<select id="${id}">${vals.map(v=>`<option value="${v}" ${v===cur?'selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
   box.innerHTML=`<div class="opts">
     <div class="row">${t.done?'<button class="btn go" data-act="newTour">Start a new tournament</button>':`<button class="btn go" data-act="deal" ${canDeal?'':'disabled'}>${started?'Deal next hand':'Start the tournament'}</button>${!canDeal&&st.phase!=='lobby'?'<button class="btn sm" data-act="cancel">Cancel hand</button>':''}`}</div>
-    ${started?'':opt('oBuy','Buy-in per player',[0,5,10,20,25,50,100],t.buyin,v=>v?usd(v):'Free (just for fun)')+opt('oSpeed','Bet structure',Object.keys(SPEEDS),t.speed||'std',k=>SPEEDS[k].name)+opt('oPer','Bets go up every',[3,5,8,10],t.per,v=>v+' hands')+opt('oTMult','Scoop multiplier',[5,10,15,20,'auto'],st.autoMult?'auto':st.mult,v=>v==='auto'?'Auto (by players)':v+'×')+b72Select(st)}
+    ${started?'':gameSelect(st,false)+opt('oBuy','Buy-in per player',[0,5,10,20,25,50,100],t.buyin,v=>v?usd(v):'Free (just for fun)')+opt('oSpeed','Bet structure',Object.keys(SPEEDS),t.speed||'std',k=>SPEEDS[k].name)+opt('oPer','Bets go up every',[3,5,8,10],t.per,v=>v+' hands')+opt('oTMult','Scoop multiplier',[5,10,15,20,'auto'],st.autoMult?'auto':st.mult,v=>v==='auto'?'Auto (by players)':v+'×')+(isOm(st)?'':b72Select(st))}
     <p class="note" style="margin:0">${info}</p>
     <p class="note" style="margin:0">Everyone starts with ${(T_BETS*LEVELS[0]).toLocaleString()} chips: ${T_BETS} bets at the first level.</p>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
@@ -1374,10 +1479,10 @@ function rHostTour(){
     ${started&&!t.done&&canDeal?'<div class="row"><button class="btn sm" data-act="newTour">Restart the tournament</button></div>':''}
   </div>`;
 }
-setFmt(FMT);
+setFmt(FMT);setGame(GAME);
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-17h';
+const SCOOP_VERSION='2026-12-18a';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
