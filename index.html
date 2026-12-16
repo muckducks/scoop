@@ -268,7 +268,7 @@ select{min-width:7em}
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-18b</p>
+  <p class="ver">Scoop version 2026-12-18c</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -309,6 +309,7 @@ select{min-width:7em}
         <li><strong>Leading isn't winning.</strong> A pair of Kings might be ahead now with 70%, but if another player has four hearts and nine hearts are left in the deck, a heart on the turn or river can take the board.</li>
         <li><strong>Outs</strong> are the cards that would turn a losing hand into a winner. More outs means more equity.</li>
         <li><strong>Watch the swings.</strong> Each card dealt moves the numbers, sometimes a lot. After the river, every board is 100% for the winner.</li>
+        <li><strong>Count only live cards.</strong> In Scoop everyone's cards are face up, including the ones they put on the other boards, and so are all three flops. None of those can come on the turn or river, so an out you're hoping for may already be in someone else's hand. When one card is left to come on a board, each player who's behind sees their <strong>outs</strong>: how many of the cards left would win or tie that board for them.</li>
         <li><strong>0% means "drawing dead":</strong> no card that could come would win or tie that board.</li>
         <li><strong>"Can only tie"</strong> means no card would win the board outright, but some cards would tie it (often when the shared cards make the best hand for everyone). The small percentage is your chance of that tie and then winning the tiebreaker.</li>
         <li><strong>Scoop chance</strong> is the chance one player wins all three boards outright. With separate turn and river cards per board it's estimated from thousands of simulated deals, so it's shown as approximate.</li>
@@ -533,7 +534,7 @@ function liveFor(st,sec,arr,step,prev){
     return {rows,lead:[...new Set(shares.flatMap(x=>x.w))]};
   });
   const E=equity(st,sec,arr,runs);
-  if(E)boards.forEach((bd,b)=>{bd.eq=E.eq[b];bd.tieOnly=E.tieOnly[b]});
+  if(E)boards.forEach((bd,b)=>{bd.eq=E.eq[b];bd.tieOnly=E.tieOnly[b];bd.outs=E.outs[b]});
   // "takes the lead!": the turn on this board just landed and a different player now has the best chance to win it
   const before=sec.runs.map(()=>[null,null]);
   for(let k=1;k<step;k++){const [ri,ci]=stepPos(sep,k);before[ri][ci]=sec.runs[ri][ci]}
@@ -558,7 +559,8 @@ function equity(st,sec,arr,runs){
   // chance a player takes this board towards a scoop: Hold'em ties go to a tiebreaker (1 in k), Omaha ties are split (no scoop)
   const take=(sh,id)=>om?(sh.every(x=>x.w.length===1&&x.w[0]===id)?1:0):(sh[0].w.includes(id)?1/sh[0].w.length:0);
   const zero=()=>Object.fromEntries(ids.map(id=>[id,0]));
-  const eq=[zero(),zero(),zero()],sc=zero(),solo=[zero(),zero(),zero()];
+  const eq=[zero(),zero(),zero()],sc=zero(),solo=[zero(),zero(),zero()],outs=[null,null,null];
+  const outAdd=(b,sh)=>{if(!outs[b])outs[b]={n:zero(),of:0};outs[b].of++;new Set(sh.flatMap(x=>x.w)).forEach(id=>outs[b].n[id]++)};
   const addEq=(b,sh,f=1)=>{sh.forEach(x=>x.w.forEach(id=>eq[b][id]+=f*x.wt/x.w.length));const u=new Set(sh.flatMap(x=>x.w));if(u.size===1)solo[b][[...u][0]]+=f};
   let exact=true;
   const nC=k=>{let x=1;for(let i=0;i<k;i++)x=x*(rem.length-i)/(i+1);return x};
@@ -572,7 +574,7 @@ function equity(st,sec,arr,runs){
     combos(h,pick=>{
       const run=runs[0].slice();let j=0;run.forEach((c,i)=>{if(!c)run[i]=pick[j++]});
       const shs=[0,1,2].map(b=>sharesOf(b,run));
-      shs.forEach((sh,b)=>addEq(b,sh));
+      shs.forEach((sh,b)=>{addEq(b,sh);if(h===1)outAdd(b,sh)});
       ids.forEach(id=>{let q=1;for(const sh of shs){q*=take(sh,id);if(!q)break}sc[id]+=q});
       N++;
     });
@@ -582,7 +584,7 @@ function equity(st,sec,arr,runs){
       const h=runs[b].filter(c=>!c).length;
       if(!h){addEq(b,sharesOf(b,runs[b]));return}
       let N=0;
-      combos(h,pick=>{const run=runs[b].slice();let j=0;run.forEach((c,i)=>{if(!c)run[i]=pick[j++]});addEq(b,sharesOf(b,run));N++});
+      combos(h,pick=>{const run=runs[b].slice();let j=0;run.forEach((c,i)=>{if(!c)run[i]=pick[j++]});const sh=sharesOf(b,run);addEq(b,sh);if(h===1)outAdd(b,sh);N++});
       ids.forEach(id=>{eq[b][id]/=N;solo[b][id]/=N});
     });
     exact=false;
@@ -599,7 +601,7 @@ function equity(st,sec,arr,runs){
   }
   const r4=x=>Math.round(x*1e4)/1e4;
   const tieOnly=eq.map((e,b)=>ids.filter(id=>e[id]>0&&!solo[b][id]&&!(om&&gameOf(st)==='o8')));
-  return {tieOnly,eq:eq.map(e=>Object.fromEntries(ids.map(id=>[id,r4(e[id])]))),scoop:Object.fromEntries(ids.map(id=>[id,r4(sc[id])])),exact};
+  return {outs,tieOnly,eq:eq.map(e=>Object.fromEntries(ids.map(id=>[id,r4(e[id])]))),scoop:Object.fromEntries(ids.map(id=>[id,r4(sc[id])])),exact};
 }
 const pct=p=>{p=Math.max(0,Math.min(1,+p||0));return p===0?'0%':p===1?'100%':p<.005?'<1%':p>.995?'>99%':Math.round(p*100)+'%'};
 function nextLabel(st){
@@ -857,7 +859,7 @@ function rowsHTML(b){
     const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up&&(!complete||(w&&lead.length===1&&!(res&&res.tied)&&tbw==null));
     const e=!res&&live.eq?Math.max(0,Math.min(1,+live.eq[r.id]||0)):null;
     const tag=res?(w?(res.pay[r.id]==null?'<b>Scoop</b>':`<b>${money(res.pay[r.id])}</b>`):''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':tbw!=null?'Won tiebreaker':'Leading'}</b>`:'');
-    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}${res&&res.bonus72===r.id?' <em class="b72t">7-2 bonus!</em>':''}${hlTag(r.id)}${e!=null&&live.tieOnly&&live.tieOnly.includes(r.id)?' <em class="tieo">can only tie: needs a tiebreaker</em>':''}</span>${tag}</li>`;
+    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}${res&&res.bonus72===r.id?' <em class="b72t">7-2 bonus!</em>':''}${hlTag(r.id)}${e!=null&&live.tieOnly&&live.tieOnly.includes(r.id)?' <em class="tieo">can only tie: needs a tiebreaker</em>':''}${e!=null&&live.outs&&!w?(()=>{const n=live.outs.n[r.id]||0;return ` <em class="tieo">${n?`${n} out${n>1?'s':''} of ${live.outs.of} cards left`:'drawing dead'}</em>`})():''}</span>${tag}</li>`;
   }).join('')}</ul>`;
 }
 function scoopChances(st){
@@ -1490,7 +1492,7 @@ function rHostTour(){
 setFmt(FMT);setGame(GAME);
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-18b';
+const SCOOP_VERSION='2026-12-18c';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
