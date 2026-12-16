@@ -145,6 +145,8 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 .res li.lead .pc{color:var(--gold)}
 .board.active{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold),0 0 28px rgba(239,193,78,.25)}
 .scc{margin:0 0 12px;font-size:15px}.scc strong{color:var(--gold);white-space:nowrap}
+.ver{font-size:13px;color:var(--mute);margin:-28px 0 32px}
+.upd{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:12px;align-items:center;background:#101512;border:1px solid var(--gold);border-radius:14px;padding:8px 10px 8px 16px;box-shadow:0 8px 28px rgba(0,0,0,.5);max-width:calc(100vw - 24px)}
 .rules{margin:8px 0 40px;background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
 .rules summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .rules ol{padding-left:20px;max-width:70ch}
@@ -209,7 +211,9 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
       <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
     </ol>
   </details>
+  <p class="ver">Scoop version 2026-12-16b</p>
 </main>
+<div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
 <dialog id="learn" aria-labelledby="learnT">
   <div class="lhead"><h2 id="learnT">Poker crash course</h2><button class="btn sm" data-act="closeLearn">Close</button></div>
@@ -720,6 +724,10 @@ document.addEventListener('click',async e=>{
   try{
   if(a==='learn'){const d=$('#learn');if(!d.open){try{d.showModal()}catch(err){d.setAttribute('open','')}}d.querySelector('.lbody').scrollTop=0;const to=el.dataset.to&&document.getElementById(el.dataset.to);if(to)to.scrollIntoView({block:'start'});return}
   if(a==='closeLearn'){const d=$('#learn');try{d.close()}catch(err){d.removeAttribute('open')}return}
+  if(a==='reload'){
+    if(M.mode==='net'&&M.isHost&&M.st&&(M.st.phase==='set'||M.st.phase==='assign'||M.st.phase==='reveal')&&!confirmBtn(el,'Ends this hand. Tap again'))return;
+    const q=new URLSearchParams(location.search);q.set('v',Date.now());location.replace(location.pathname+'?'+q);return;
+  }
   if(a==='practice')return startPractice(+$('#nbots').value);
   if(a==='host'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}lsSet('scoop.name',n);return hostGame(n)}
   if(a==='join'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}return joinGame($('#pcode').value,n)}
@@ -795,7 +803,7 @@ function startPractice(nb){
   leaveNet();
   M.mode='practice';M.me='you';M.draft=null;M.isHost=true;
   const ids=['you'],names={you:'You'};for(let i=0;i<nb;i++){ids.push('b'+i);names['b'+i]=BOTS[i]}
-  M.st={hand:0,phase:'lobby',host:'you',stake:5,mult:10,sep:true,chips:{},order:ids,inHand:[],names,locks:{},away:{},bench:{}};
+  M.st={hand:0,phase:'lobby',host:'you',stake:5,mult:10,sep:true,v:2,chips:{},order:ids,inHand:[],names,locks:{},away:{},bench:{}};
   pDeal();
 }
 function pDeal(){
@@ -823,7 +831,7 @@ function makeCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';let s='';for(let i=0;i<5;
 function hostGame(name){
   leaveNet();
   M.mode='net';M.isHost=true;M.me=myTok;M.arr={};M.sec=null;M.hand=null;M.draft=null;
-  startHostPeer(makeCode(),{hand:0,phase:'lobby',host:myTok,stake:5,mult:10,sep:true,chips:{[myTok]:0},order:[myTok],inHand:[],names:{[myTok]:name},locks:{},away:{},bench:{}});
+  startHostPeer(makeCode(),{hand:0,phase:'lobby',host:myTok,stake:5,mult:10,sep:true,v:2,chips:{[myTok]:0},order:[myTok],inHand:[],names:{[myTok]:name},locks:{},away:{},bench:{}});
 }
 function resumeHost(){
   const s=lsGet('scoop.host');if(!s)return;
@@ -831,7 +839,7 @@ function resumeHost(){
   M.mode='net';M.isHost=true;M.me=myTok;M.sec=s.sec||null;M.arr=s.arr||{};M.draft=null;
   M.hand=M.sec&&M.sec.hands&&M.sec.hands[myTok]?{n:M.sec.hand,cards:M.sec.hands[myTok]}:null;
   const away={};(s.st.order||[]).forEach(id=>{if(id!==myTok)away[id]=true});
-  startHostPeer(s.code,{stake:5,mult:10,...s.st,away});
+  startHostPeer(s.code,{stake:5,mult:10,...s.st,...(s.st.v?{}:{sep:true}),v:2,away});
 }
 function startHostPeer(code,st,tries=0){
   M.st=st;M.code=code;M.link='connecting';render();
@@ -968,6 +976,18 @@ function leaveNet(){
   const v=best([...pair.split(' '),...board.split(' ')]);
   $('#worked').innerHTML=`<p class="wl"><strong>Example.</strong> Your pair:</p>${row(pair)}<p class="wl">The board\u2019s five shared cards:</p>${row(board)}<p class="wl">Best five cards: 7, 7, 7, K, K. That\u2019s <strong>${esc(hname(v))}</strong>, a full house. The 2 and the 9 aren\u2019t needed.</p>`;
 }
+
+/* ---------- update check ---------- */
+const SCOOP_VERSION='2026-12-16b';
+async function checkUpdate(){
+  if(!/^https?:/.test(location.protocol))return;
+  try{
+    const t=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
+    const m=t.match(/SCOOP_VERSION='([^']+)'/);
+    if(m&&m[1]!==SCOOP_VERSION)$('#upd').hidden=false;
+  }catch(e){}
+}
+checkUpdate();setInterval(checkUpdate,3*60e3);
 
 /* ---------- start ---------- */
 const fanCards=['As','Ah','Kd','Ks','Qc','Qh'];
