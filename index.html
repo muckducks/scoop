@@ -150,6 +150,12 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 .tbal{background:var(--gold);color:#1c1606}
 .tbc{display:flex;gap:8px;margin:4px 0 10px}.tbc .card{--cw:min(60px,calc((100vw - 100px)/5.6))}
 .tbn{margin:8px 0 0;font-size:13px;color:var(--gold)}
+.stakebox{display:grid;gap:6px}
+.stakebox .sl{display:flex;justify-content:space-between;align-items:baseline}
+.stakebox .sl strong{color:var(--gold);font-size:20px}
+.stakebox input[type=range]{width:100%;accent-color:var(--gold);min-height:36px;padding:0;border:0;background:none}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:-6px}
+.stk{margin:-4px 0 10px;font-size:14px;color:var(--mute)}.stk strong{color:var(--ink)}
 .rules{margin:8px 0 40px;background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
 .rules summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .rules ol{padding-left:20px;max-width:70ch}
@@ -214,7 +220,7 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
       <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
     </ol>
   </details>
-  <p class="ver">Scoop version 2026-12-17a</p>
+  <p class="ver">Scoop version 2026-12-17b</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -404,14 +410,23 @@ function liveFor(st,sec,arr,step,prev){
     const bc=[...sec.flops[b],...runOf(runs,b).filter(Boolean)];
     const rows=st.inHand.map(id=>{
       const p=arr[id].pairs[arr[id].assign[b]],v=best([...p,...bc]);
-      const pr=prev&&prev.boards[b].rows.find(x=>x.id===id);
-      return {id,pair:p,v,name:hname(v),up:!!(pr&&cat(v)>cat(pr.v))};
+      return {id,pair:p,v,name:hname(v),up:false};
     });
     const top=Math.max(...rows.map(r=>r.v));
     return {rows,lead:rows.filter(r=>r.v===top).map(r=>r.id)};
   });
   const E=equity(st,sec,arr,runs);
   if(E)boards.forEach((bd,b)=>bd.eq=E.eq[b]);
+  // "takes the lead!": the turn on this board just landed and a different player now has the best chance to win it
+  const before=sec.runs.map(()=>[null,null]);
+  for(let k=1;k<step;k++){const [ri,ci]=stepPos(sep,k);before[ri][ci]=sec.runs[ri][ci]}
+  const soleTop=eq=>{if(!eq)return null;const v=Object.values(eq),m=Math.max(...v);const t=Object.keys(eq).filter(id=>eq[id]===m);return t.length===1?t[0]:null};
+  boards.forEach((bd,b)=>{
+    const turnJust=runOf(runs,b)[0]&&!runOf(runs,b)[1]&&!runOf(before,b)[0];
+    if(!turnJust||!bd.eq||!prev||!prev.boards[b].eq)return;
+    const now=soleTop(bd.eq),was=soleTop(prev.boards[b].eq);
+    if(now&&now!==was)bd.rows.forEach(r=>r.up=r.id===now);
+  });
   return {runs,live:{boards,scoop:E?E.scoop:null,exactScoop:E?E.exact:true}};
 }
 /* equity: chance to win each board (ties shared) and to scoop, from the cards still unseen */
@@ -690,7 +705,7 @@ function rowsHTML(b){
     const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up&&(!complete||(w&&lead.length===1&&!(res&&res.tied)&&tbw==null));
     const e=!res&&live.eq?Math.max(0,Math.min(1,+live.eq[r.id]||0)):null;
     const tag=res?(w?`<b>${money(res.pay[r.id])}</b>`:''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':tbw!=null?'Won tiebreaker':'Leading'}</b>`:'');
-    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">improved!</em>':''}</span>${tag}</li>`;
+    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}</span>${tag}</li>`;
   }).join('')}</ul>`;
 }
 function scoopChances(st){
@@ -706,7 +721,7 @@ function rReveal(){
   const act=st.auto?`<p class="dealing">Dealing the ${esc(lbl)}…</p>`:mine?`<button class="btn go big" data-act="reveal" data-step="${st.step+1}">Deal the ${esc(lbl)}</button>`:`<p class="dealing">Waiting for ${esc(nm(dl))} to deal the ${esc(lbl)}…</p>`;
   return `${sw?`<p class="alert">Scoop alert! ${esc(nm(sw))} ${sw===M.me?'lead':'leads'} all three boards.</p>`:''}
     <h3>${st.step?'Next card':'Everyone’s pairs are face up'}</h3>
-    <p class="note">The percentage beside each player is their chance to win that board from here (poker players call it <em>equity</em>), worked out from every card that could still come. Watch it swing as each card lands. <strong>improved!</strong> marks a hand that just got better. <button class="linkbtn" data-act="learn" data-to="l-equity">What is equity?</button></p>
+    <p class="note">The percentage beside each player is their chance to win that board from here (poker players call it <em>equity</em>), worked out from every card that could still come. Watch it swing as each card lands. <strong>takes the lead!</strong> marks a player who the turn has just made the favourite to win that board. <button class="linkbtn" data-act="learn" data-to="l-equity">What is equity?</button></p>
     ${scoopChances(st)}
     <div class="dealbar">${act}</div>`;
 }
@@ -798,8 +813,11 @@ function rPlayers(){
     const badge=M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':'';
     return `<li><span class="nm">${esc(nm(id))}</span>${badge}<span class="st">${esc(s)}</span><span class="ch ${(st.chips[id]||0)<0?'neg':''}">${money(st.chips[id])}</span>${btn}</li>`;
   }).join('');
-  return `<h3>Players</h3><ul class="plist">${li}</ul>`;
+  return `<h3>Players</h3><p class="stk">Stakes: <strong>${money(st.stake,false)}</strong> a board · scoop <strong>${money(3*st.stake*st.mult,false)}</strong> from each player</p><ul class="plist">${li}</ul>`;
 }
+const STAKES=[0.25,0.5,1,2,3,4,5,10,15,20,25,50,100];
+const stakeIdx=v=>{let bi=0;STAKES.forEach((x,i)=>{if(Math.abs(x-v)<Math.abs(STAKES[bi]-v))bi=i});return bi};
+const stakeText=(st,m)=>`Win a board: ${money(st,false)} from each other player. Scoop: ${money(3*st*m,false)} from each other player.`;
 function rHost(){
   const st=M.st,box=$('#hostbox');
   if(st.host!==M.me){
@@ -814,9 +832,15 @@ function rHost(){
   box.innerHTML=`<div class="opts">
     <div class="row"><button class="btn go" data-act="deal" ${canDeal?'':'disabled'}>${st.hand?'Deal next hand':'Deal first hand'}</button>
     ${!canDeal?'<button class="btn sm" data-act="cancel">Cancel hand</button>':''}</div>
-    <label for="oStake">Each loser pays the board winner ($)<input type="number" id="oStake" min="0.25" max="1000" step="0.25" value="${st.stake}" ${canDeal?'':'disabled'}></label>
-    <label for="oMult">Scoop pays this many times more<input type="number" id="oMult" min="1" max="100" value="${st.mult}" ${canDeal?'':'disabled'}></label>
-    <p class="note" style="margin:0">A scoop: each other player pays ${money(3*st.stake*st.mult,false)} instead of ${money(3*st.stake,false)}.</p>
+    <div class="stakebox">
+      <label for="oStake" class="sl"><span>Stakes</span><strong id="stakeLbl">${money(st.stake,false)} a board</strong></label>
+      <input type="range" id="oStake" min="0" max="${STAKES.length-1}" step="1" value="${stakeIdx(st.stake)}" aria-valuetext="${money(st.stake,false)} a board">
+      <div class="ticks"><span>${money(STAKES[0],false)}</span><span>${money(STAKES[STAKES.length-1],false)}</span></div>
+      <label for="oMult" class="sl"><span>Scoop multiplier</span><strong id="multLbl">${num(st.mult)}×</strong></label>
+      <input type="range" id="oMult" min="1" max="20" step="1" value="${Math.min(20,st.mult)}" aria-valuetext="${num(st.mult)} times">
+      <p class="note" id="stakeNote" style="margin:0">${stakeText(st.stake,st.mult)}</p>
+      <p class="note" style="margin:0">You can change these at any time. They apply to the hand being played and every hand after it.</p>
+    </div>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
     <label for="oAuto">Deal turn and river automatically<input type="checkbox" id="oAuto" ${st.auto?'checked':''}></label>
     <div class="row"><button class="btn sm" data-act="resetChips" ${canDeal?'':'disabled'}>Reset everyone to $0</button></div>
@@ -897,11 +921,16 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('.board[data-act]')){e.preventDefault();e.target.click()}
   if(e.key==='Enter'&&e.target.id==='pcode'){e.preventDefault();document.querySelector('[data-act=join]').click()}
 });
+document.addEventListener('input',e=>{
+  if(e.target.id!=='oStake'&&e.target.id!=='oMult')return;
+  const sv=STAKES[+$('#oStake').value]||5,mv=+$('#oMult').value||10;
+  $('#stakeLbl').textContent=money(sv,false)+' a board';$('#multLbl').textContent=mv+'×';$('#stakeNote').textContent=stakeText(sv,mv);
+});
 document.addEventListener('change',e=>{
   const st=M.st;if(!st||st.host!==M.me)return;
   const n=(v,lo,hi,def)=>{v=Math.round(+v);return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):def};
-  if(e.target.id==='oStake'){let v=Math.round(+e.target.value*4)/4;setState({...st,stake:Number.isFinite(v)&&v>=0.25?Math.min(1000,v):5})}
-  if(e.target.id==='oMult')setState({...st,mult:n(e.target.value,1,100,10)});
+  if(e.target.id==='oStake'){const v=STAKES[n(e.target.value,0,STAKES.length-1,6)];if(v!==st.stake)setState({...st,stake:v})}
+  if(e.target.id==='oMult'){const v=n(e.target.value,1,20,10);if(v!==st.mult)setState({...st,mult:v})}
   if(e.target.id==='oSep')setState({...st,sep:e.target.checked});
   if(e.target.id==='oAuto')setState({...st,auto:e.target.checked});
 });
@@ -1058,6 +1087,8 @@ function onClientMsg(m){
   if(!m||m.t!=='state'||!m.st||typeof m.st!=='object')return;
   const st={order:[],inHand:[],chips:{},names:{},locks:{},away:{},bench:{},stake:5,mult:10,...m.st};
   if(!Array.isArray(st.inHand)||!Array.isArray(st.order))return;
+  const old=M.st;
+  if(old&&(old.stake!==st.stake||old.mult!==st.mult))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(3*st.stake*st.mult,false)} from each player.`);
   M.st=st;M.me=m.you;
   if(Array.isArray(m.hand)&&m.hand.length===6&&m.hand.every(isCard))M.hand={n:st.hand,cards:m.hand};
   const d=ensureDraft(),mine=m.mine;
@@ -1095,7 +1126,7 @@ function leaveNet(){
 
 if(QS.has('debug'))window.__scoop={M,startTiebreak,hostTb,push};
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-17a';
+const SCOOP_VERSION='2026-12-17b';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
