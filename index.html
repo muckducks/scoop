@@ -147,6 +147,9 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 .scc{margin:0 0 12px;font-size:15px}.scc strong{color:var(--gold);white-space:nowrap}
 .ver{font-size:13px;color:var(--mute);margin:-28px 0 32px}
 .upd{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:12px;align-items:center;background:#101512;border:1px solid var(--gold);border-radius:14px;padding:8px 10px 8px 16px;box-shadow:0 8px 28px rgba(0,0,0,.5);max-width:calc(100vw - 24px)}
+.tbal{background:var(--gold);color:#1c1606}
+.tbc{display:flex;gap:8px;margin:4px 0 10px}.tbc .card{--cw:min(60px,calc((100vw - 100px)/5.6))}
+.tbn{margin:8px 0 0;font-size:13px;color:var(--gold)}
 .rules{margin:8px 0 40px;background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
 .rules summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .rules ol{padding-left:20px;max-width:70ch}
@@ -206,12 +209,12 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
       <li><strong>Split them into three pairs</strong>, A, B and C, and lock them in. Once locked, your pairs can't change.</li>
       <li><strong>Three boards get their first shared cards.</strong> Each board gets three cards face up that everyone can use. Poker calls these first three shared cards <em>the flop</em>.</li>
       <li><strong>Put one pair on each board</strong>, then lock in. While you're choosing, each board shows the hand your pair would make with its cards so far.</li>
-      <li><strong>Everyone's pairs flip face up.</strong> The dealer (marked on the player list, and it rotates each hand) taps to deal the 4th shared card (<em>the turn</em>), then the 5th (<em>the river</em>). After each card you can watch every hand on every board change. Each board gets its own turn and river, dealt one board at a time: board 1 runs out completely, then board 2, then board 3. The host can switch to one shared turn and river for all three boards, or have the cards dealt automatically.</li>
-      <li><strong>Each board is scored on its own.</strong> Your hand there is the best five cards you can make from your pair plus that board's five shared cards, exactly as in Texas Hold'em. The best hand wins the board, and every other player pays the winner ($5 by default). If players tie for best, they split it.</li>
+      <li><strong>Everyone's pairs flip face up.</strong> The host taps to deal the 4th shared card (<em>the turn</em>), then the 5th (<em>the river</em>). After each card you can watch every hand on every board change. Each board gets its own turn and river, dealt one board at a time: board 1 runs out completely, then board 2, then board 3. The host can switch to one shared turn and river for all three boards, or have the cards dealt automatically.</li>
+      <li><strong>Each board is scored on its own.</strong> Your hand there is the best five cards you can make from your pair plus that board's five shared cards, exactly as in Texas Hold'em. The best hand wins the board, and every other player pays the winner ($5 by default). If players tie for best, that board goes to a <strong>tiebreaker</strong>: after all three boards are dealt, the tied players each get two new cards from a fresh deck, the host deals a new flop, turn and river, and the best hand wins the board. If they tie again, they go again.</li>
       <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
     </ol>
   </details>
-  <p class="ver">Scoop version 2026-12-16b</p>
+  <p class="ver">Scoop version 2026-12-16c</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -358,19 +361,20 @@ function newHand(st,ids){
   const sec=deal(st.sep,ids);
   const chips={...st.chips};ids.forEach(id=>{chips[id]=chips[id]??0});
   sec.hand=st.hand+1;
-  return {sec,st:{...st,hand:st.hand+1,phase:'set',inHand:ids,chips,flops:null,runs:null,res:null,hands:null,live:null,step:0}};
+  return {sec,st:{...st,hand:st.hand+1,phase:'set',inHand:ids,chips,flops:null,runs:null,res:null,hands:null,live:null,step:0,tb:null,tbDone:null}};
 }
 const runOf=(runs,b)=>runs[runs.length===3?b:0];
 const cents=n=>Math.round(n*100)/100;
-function showdown(st,sec,arr){
+function showdown(st,sec,arr,over){
   const ids=st.inHand,stake=st.stake,mult=st.mult;
   const boards=[0,1,2].map(b=>{
     const bc=[...sec.flops[b],...runOf(sec.runs,b)];
     const rows=ids.map(id=>{const p=arr[id].pairs[arr[id].assign[b]];const v=best([...p,...bc]);return {id,pair:p,v,name:hname(v)}});
     const top=Math.max(...rows.map(r=>r.v));
-    const win=rows.filter(r=>r.v===top).map(r=>r.id);
+    let win=rows.filter(r=>r.v===top).map(r=>r.id),tied=null;
+    if(over&&over[b]!=null&&win.includes(over[b])){tied=win;win=[over[b]]}
     const pay={};win.forEach(id=>{pay[id]=cents((ids.length-win.length)*stake/win.length)});
-    return {rows,win,pay};
+    return {rows,win,pay,tied};
   });
   const won={};ids.forEach(id=>won[id]=0);
   let scoop=null;const w=boards[0].win;
@@ -391,7 +395,7 @@ function showdown(st,sec,arr){
 }
 /* reveal: turn and river one card at a time */
 const stepPos=(sep,k)=>sep?[Math.floor((k-1)/2),(k-1)%2]:[0,k-1];
-const dealerOf=st=>st.inHand.length?st.inHand[(st.hand-1)%st.inHand.length]:null;
+const dealerOf=st=>st.host;
 function liveFor(st,sec,arr,step,prev){
   const sep=sec.runs.length===3;
   const runs=sec.runs.map(()=>[null,null]);
@@ -429,7 +433,7 @@ function equity(st,sec,arr,runs){
       const run=runs[0].slice();let j=0;run.forEach((c,i)=>{if(!c)run[i]=pick[j++]});
       const ws=[0,1,2].map(b=>winners(b,run));
       ws.forEach((w,b)=>w.forEach(id=>eq[b][id]+=1/w.length));
-      if(ws.every(w=>w.length===1&&w[0]===ws[0][0]))sc[ws[0][0]]++;
+      ids.forEach(id=>{let q=1;for(const w of ws){if(!w.includes(id)){q=0;break}q/=w.length}sc[id]+=q});
       N++;
     });
     ids.forEach(id=>{sc[id]/=N;eq.forEach(e=>e[id]/=N)});
@@ -447,7 +451,7 @@ function equity(st,sec,arr,runs){
       const d=rem.slice(),f=runs.map(r=>r.slice());
       holes.forEach(([ri,ci])=>{f[ri][ci]=d.splice(Math.floor(Math.random()*d.length),1)[0]});
       const ws=[0,1,2].map(b=>winners(b,f[b]));
-      if(ws.every(w=>w.length===1&&w[0]===ws[0][0]))sc[ws[0][0]]++;
+      ids.forEach(id=>{let q=1;for(const w of ws){if(!w.includes(id)){q=0;break}q/=w.length}sc[id]+=q});
     }
     ids.forEach(id=>sc[id]/=S);
     // a scoop needs every board: if anyone can't win a board outright, their scoop chance is 0
@@ -474,16 +478,80 @@ function hostReveal(){
   const st=M.st;if(st.phase!=='reveal'||!M.sec)return;
   const total=M.sec.runs.length===3?6:2,step=st.step+1;
   const L=liveFor(st,M.sec,M.arr,step,st.live);
-  if(step>=total){const res=showdown(st,M.sec,M.arr);M.st={...st,phase:'show',step,runs:M.sec.runs,live:L.live,res,chips:res.chips}}
+  if(step>=total){
+    const done={...st,step,runs:M.sec.runs,live:L.live,tbDone:{}};
+    const q=tiedBoards(done);
+    M.st=q.length?startTiebreak(done,q[0],1,done.live.boards[q[0]].lead,[]):finishHand(done);
+  }
   else M.st={...st,step,runs:L.runs,live:L.live};
-  if(M.mode==='net')commit();else render();
+  push();
+}
+const push=()=>{if(M.mode==='net')commit();else render()};
+/* tiebreaker: a tied board gets a fresh deck, two cards each for the tied players, then flop, turn, river */
+const tiedBoards=st=>[0,1,2].filter(b=>st.live.boards[b].lead.length>1&&!(st.tbDone&&st.tbDone[b]!=null));
+function finishHand(st){
+  const over={};Object.entries(st.tbDone||{}).forEach(([b,d])=>over[b]=d.win);
+  const res=showdown(st,M.sec,M.arr,over);
+  return {...st,phase:'show',tb:null,res,chips:res.chips};
+}
+function startTiebreak(st,b,round,players,log){
+  const d=[];for(const r of R)for(const x of 'shdc')d.push(r+x);
+  for(let i=d.length-1;i>0;i--){const j=rnd(i+1);[d[i],d[j]]=[d[j],d[i]]}
+  const hole={};players.forEach(id=>hole[id]=d.splice(0,2));
+  M.tbSec={cards:d.splice(0,5)};
+  const tb={b,round,players,hole,cards:[null,null,null,null,null],step:0,log};
+  tb.rows=tbRows(tb);
+  return {...st,phase:'tiebreak',tb};
+}
+function tbRows(tb){
+  const shown=tb.cards.filter(Boolean);
+  const rows=tb.players.map(id=>{const v=shown.length?best([...tb.hole[id],...shown]):null;return {id,v,name:v==null?'':hname(v)}});
+  // chance to win this tiebreaker from here
+  const used=new Set([...tb.players.flatMap(id=>tb.hole[id]),...shown]);
+  const rem=[];for(const r of R)for(const x of 'shdc')if(!used.has(r+x))rem.push(r+x);
+  const need=5-shown.length,eq=Object.fromEntries(tb.players.map(id=>[id,0]));
+  if(need){
+    const tally=extra=>{const bc=[...shown,...extra];let top=-1,w=[];for(const id of tb.players){const v=best([...tb.hole[id],...bc]);if(v>top){top=v;w=[id]}else if(v===top)w.push(id)}w.forEach(id=>eq[id]+=1/w.length)};
+    let N=0;
+    if(need<=2){const go=(start,acc)=>{if(acc.length===need){tally(acc);N++;return}for(let i=start;i<rem.length;i++)go(i+1,[...acc,rem[i]])};go(0,[])}
+    else{N=1500;for(let t=0;t<N;t++){const dd=rem.slice(),ex=[];for(let k=0;k<need;k++)ex.push(dd.splice(Math.floor(Math.random()*dd.length),1)[0]);tally(ex)}}
+    rows.forEach(r=>r.eq=Math.round(eq[r.id]/N*1e4)/1e4);
+  }
+  return rows;
+}
+function hostTb(){
+  const st=M.st,tb=st.tb;if(st.phase!=='tiebreak'||!tb)return;
+  if(tb.step<3){
+    const cards=tb.cards.slice(),step=tb.step+1;
+    if(step===1)[0,1,2].forEach(i=>cards[i]=M.tbSec.cards[i]);else cards[step+1]=M.tbSec.cards[step+1];
+    const nt={...tb,cards,step};nt.rows=tbRows(nt);
+    if(step===3){const top=Math.max(...nt.rows.map(r=>r.v));nt.win=nt.rows.filter(r=>r.v===top).map(r=>r.id)}
+    M.st={...st,tb:nt};
+  }else{
+    const log=[...tb.log,{round:tb.round,hole:tb.hole,cards:tb.cards,rows:tb.rows,win:tb.win}];
+    if(tb.win.length>1)M.st=startTiebreak(st,tb.b,tb.round+1,tb.win,log);
+    else{
+      const done={...st,tbDone:{...st.tbDone,[tb.b]:{win:tb.win[0],log}}};
+      const q=tiedBoards(done);
+      M.st=q.length?startTiebreak(done,q[0],1,done.live.boards[q[0]].lead,[]):finishHand(done);
+    }
+  }
+  push();
+}
+function tbLabel(st){
+  const tb=st.tb;
+  if(tb.step<3)return 'Deal the '+['flop','turn','river'][tb.step];
+  if(tb.win.length>1)return 'Tied again! Deal another tiebreaker';
+  const rest=tiedBoards({...st,tbDone:{...st.tbDone,[tb.b]:{win:tb.win[0]}}});
+  return rest.length?'Next: tiebreaker for board '+(rest[0]+1):'Show the results';
 }
 let autoKey=null;
+const autoSig=st=>[M.code,st.hand,st.phase,st.step,st.tb?st.tb.b+'.'+st.tb.round+'.'+st.tb.step:''].join(':');
 function scheduleAuto(){
   const st=M.st;
-  if(!st||!M.isHost||st.phase!=='reveal'||!st.auto)return;
-  const key=M.code+':'+st.hand+':'+st.step;if(autoKey===key)return;autoKey=key;
-  setTimeout(()=>{if(M.st&&M.st.phase==='reveal'&&M.st.auto&&M.st.hand+':'+M.st.step===key.split(':').slice(1).join(':'))hostReveal()},st.step?2600:1800);
+  if(!st||!M.isHost||!st.auto||(st.phase!=='reveal'&&st.phase!=='tiebreak'))return;
+  const key=autoSig(st);if(autoKey===key)return;autoKey=key;
+  setTimeout(()=>{const s2=M.st;if(s2&&s2.auto&&autoSig(s2)===key)(s2.phase==='tiebreak'?hostTb:hostReveal)()},st.phase==='tiebreak'&&st.tb.step===3?3500:st.step?2600:1800);
 }
 const money=(n,sign=true)=>{n=cents(+n||0);const a=Math.abs(n),t='$'+(a%1?a.toFixed(2):a);return sign?(n<0?'−':n>0?'+':'')+t:t};
 function validArr(hand,a){
@@ -575,6 +643,7 @@ function statusText(){
   if(st.phase==='set'){const n=waitingOn('set');return `Hand ${st.hand}: set your pairs. Waiting on ${n} player${n===1?'':'s'}.`}
   if(st.phase==='assign'){const n=waitingOn('asg');return `Hand ${st.hand}: put one pair on each flop. Waiting on ${n} player${n===1?'':'s'}.`}
   if(st.phase==='reveal'){const sw=scoopWatch(st);return `Hand ${st.hand}: ${st.auto?'dealing':M.mode==='practice'||dealerOf(st)===M.me?'you deal':nm(dealerOf(st))+' deals'} the ${nextLabel(st)}.`+(sw?` Scoop alert: ${nm(sw)} leads every board!`:'')}
+  if(st.phase==='tiebreak'&&st.tb){const tb=st.tb;return `Hand ${st.hand}: tiebreaker for board ${tb.b+1}${tb.round>1?' (round '+tb.round+')':''}.`+(tb.step<3?` ${st.auto?'Dealing':M.isHost?'You deal':nm(st.host)+' deals'} the ${['flop','turn','river'][tb.step]}.`:tb.win.length>1?' Tied again!':` ${nm(tb.win[0])} wins the board.`)}
   if(st.phase==='show'){const r=st.res;return r&&r.scoop!=null?`Hand ${st.hand}: ${nm(r.scoop)} scooped!`:`Hand ${st.hand} complete.`}
   return '';
 }
@@ -591,9 +660,9 @@ function rBoards(){
       below=p&&p.length===2?`<div class="slot full"><span class="tag">${'ABC'[pi]}</span><span class="mini">${p.map(c=>card(c)).join('')}</span><span>${esc(hname(score5([...p,...fl])))}</span></div>`
         :`<div class="slot">${picking?(d.sel!=null?'Tap to put pair '+'ABC'[d.sel]+' here':'Choose a pair below, then tap here'):'No pair'}</div>`;
     }
-    if((ph==='show'&&res&&res.boards&&res.boards[b])||(ph==='reveal'&&st.live))below=rowsHTML(b);
+    if((ph==='show'&&res&&res.boards&&res.boards[b])||((ph==='reveal'||ph==='tiebreak')&&st.live))below=rowsHTML(b);
     const sepR=ph==='reveal'&&st.runs&&st.runs.length===3,act=sepR?stepPos(true,(st.step||0)+1)[0]:-1,done=sepR&&run&&run[0]&&run[1];
-    return `<article class="board ${picking?'pick':''} ${act===b?'active':''}" ${picking?`data-act="bd" data-b="${b}" role="button" tabindex="0"`:''}><h3><span>Board ${b+1}</span><span>${ph==='set'?'Flop after pairs lock':ph==='reveal'?(done?'Board complete':act===b?'Dealing now':'Chance to win'):''}</span></h3><div class="cards">${cs}</div>${below}</article>`;
+    return `<article class="board ${picking?'pick':''} ${act===b||(ph==='tiebreak'&&st.tb.b===b)?'active':''}" ${picking?`data-act="bd" data-b="${b}" role="button" tabindex="0"`:''}><h3><span>Board ${b+1}</span><span>${ph==='set'?'Flop after pairs lock':ph==='reveal'?(done?'Board complete':act===b?'Dealing now':'Chance to win'):ph==='tiebreak'?(st.tb.b===b?'Tiebreaker now':st.tbDone&&st.tbDone[b]!=null?'Won on tiebreaker':st.live.boards[b].lead.length>1?'Tiebreaker to come':'Board complete'):''}</span></h3><div class="cards">${cs}</div>${below}</article>`;
   }).join('');
 }
 const seen=new Set();
@@ -606,11 +675,14 @@ function fc(c,b,slot){
 function rowsHTML(b){
   const st=M.st,res=st.phase==='show'&&st.res?st.res.boards[b]:null,live=st.live&&st.live.boards[b];
   const rows=[...(res?res.rows:live.rows)].sort((x,y)=>y.v-x.v);
-  const lead=res?res.win:live.lead;
-  return `<ul class="res">${rows.map(r=>{
-    const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up;
+  const tbw=st.tbDone&&st.tbDone[b]!=null?st.tbDone[b].win:null;
+  const lead=res?res.win:tbw!=null?[tbw]:live.lead;
+  const tbNote=res&&res.tied?`<p class="tbn">Tied, so ${res.win[0]===M.me?'you':esc(nm(res.win[0]))} won it on a tiebreaker${st.tbDone&&st.tbDone[b]&&st.tbDone[b].log.length>1?' after '+st.tbDone[b].log.length+' rounds':''}.</p>`:'';
+  return tbNote+`<ul class="res">${rows.map(r=>{
+    const complete=!!(st.runs&&runOf(st.runs,b).every(Boolean));
+    const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up&&(!complete||(w&&lead.length===1&&!(res&&res.tied)&&tbw==null));
     const e=!res&&live.eq?Math.max(0,Math.min(1,+live.eq[r.id]||0)):null;
-    const tag=res?(w?`<b>${money(res.pay[r.id])}</b>`:''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':'Leading'}</b>`:'');
+    const tag=res?(w?`<b>${money(res.pay[r.id])}</b>`:''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':tbw!=null?'Won tiebreaker':'Leading'}</b>`:'');
     return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">improved!</em>':''}</span>${tag}</li>`;
   }).join('')}</ul>`;
 }
@@ -622,7 +694,7 @@ function scoopChances(st){
 }
 function rReveal(){
   const st=M.st,sw=scoopWatch(st),dl=dealerOf(st);
-  const mine=M.mode==='practice'||M.isHost||dl===M.me;
+  const mine=M.mode==='practice'||M.isHost;
   const lbl=nextLabel(st);
   const act=st.auto?`<p class="dealing">Dealing the ${esc(lbl)}…</p>`:mine?`<button class="btn go big" data-act="reveal" data-step="${st.step+1}">Deal the ${esc(lbl)}</button>`:`<p class="dealing">Waiting for ${esc(nm(dl))} to deal the ${esc(lbl)}…</p>`;
   return `${sw?`<p class="alert">Scoop alert! ${esc(nm(sw))} ${sw===M.me?'lead':'leads'} all three boards.</p>`:''}
@@ -630,6 +702,35 @@ function rReveal(){
     <p class="note">The percentage beside each player is their chance to win that board from here (poker players call it <em>equity</em>), worked out from every card that could still come. Watch it swing as each card lands. <strong>improved!</strong> marks a hand that just got better. <button class="linkbtn" data-act="learn" data-to="l-equity">What is equity?</button></p>
     ${scoopChances(st)}
     <div class="dealbar">${act}</div>`;
+}
+function rTiebreak(){
+  const st=M.st,tb=st.tb,mine=M.mode==='practice'||M.isHost;
+  const names=tb.players.map(id=>esc(nm(id)));
+  const who=names.length===2?names.join(' and '):names.slice(0,-1).join(', ')+' and '+names[names.length-1];
+  const rows=[...tb.rows].sort((x,y)=>(y.v??0)-(x.v??0)||0);
+  const fin=tb.step===3;
+  const li=rows.map(r=>{
+    const w=fin&&tb.win.includes(r.id),e=!fin&&r.eq!=null?Math.max(0,Math.min(1,+r.eq||0)):null;
+    const tag=fin?(w?`<b class="ld">${tb.win.length>1?'Tied':'Wins'}</b>`:''):e!=null?`<b class="pc">${pct(e)}</b>`:'';
+    return `<li class="${w?'win':''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(tb.hole[r.id]||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'Waiting for the flop')}</span>${tag}</li>`;
+  }).join('');
+  const k=tb.b+'.'+tb.round+'.'+tb.step;
+  const lbl=tbLabel(st);
+  const act=st.auto?`<p class="dealing">${tb.step<3?'Dealing…':'Next tiebreaker coming up…'}</p>`:mine?`<button class="btn go big" data-act="tb" data-k="${k}">${esc(lbl)}</button>`:`<p class="dealing">Waiting for ${esc(nm(st.host))}…</p>`;
+  return `<p class="alert tbal">Tiebreaker for board ${tb.b+1}${tb.round>1?', round '+tb.round:''}</p>
+    <p class="note">${who} tied on board ${tb.b+1}. Every board needs one winner for a scoop to count, so the tied players each get two new cards from a fresh deck, then a new flop, turn and river. Best hand wins board ${tb.b+1}.</p>
+    <div class="cards tbc">${tb.cards.map((c,i)=>fc(c||'?',9,'tb'+tb.b+'.'+tb.round+'.'+i)).join('')}</div>
+    <ul class="res">${li}</ul>
+    ${scoopLine(st)}
+    <div class="dealbar">${act}</div>`;
+}
+function scoopLine(st){
+  const tb=st.tb,L=st.live;
+  const winnerOf=c=>st.tbDone&&st.tbDone[c]!=null?st.tbDone[c].win:L.boards[c].lead.length===1?L.boards[c].lead[0]:null;
+  const ids=tb.players.filter(id=>[0,1,2].every(c=>c===tb.b||winnerOf(c)===id||(winnerOf(c)==null&&L.boards[c].lead.includes(id))));
+  if(!ids.length)return `<p class="scc">No scoop is possible this hand, but the board is still worth winning.</p>`;
+  const sure=id=>[0,1,2].every(c=>c===tb.b||winnerOf(c)===id);
+  return `<p class="scc">Scoop on the line: ${ids.map(id=>`if ${id===M.me?'<strong>you</strong> win':`<strong>${esc(nm(id))}</strong> wins`} this tiebreaker, ${sure(id)?`${id===M.me?'you scoop':'they scoop'}!`:`${id===M.me?'you':'they'} can still scoop`}`).join('; ')}</p>`;
 }
 function invite(){
   return `<div class="invite"><p>Send this code to the other players:</p><p class="big">${esc(M.code)}</p><p class="note">Or send them the link, which fills in the code: <span class="lnk">${esc(joinLink())}</span></p><button class="btn sm" data-act="copy">Copy invite link</button></div>`;
@@ -641,6 +742,7 @@ function rRack(){
     return `<h3>Your hand</h3><p>${M.mode==='net'?'You’re in. The host will deal when everyone has joined.':'Deal to start.'}</p>`;
   }
   if(ph==='reveal')return rReveal();
+  if(ph==='tiebreak')return rTiebreak();
   if(!inMe())return `<h3>Watching</h3><p>You’re not in this hand. ${M.mode==='net'?'The host will deal you into the next one.':''}</p>`;
   const hand=M.hand&&M.hand.n===st.hand?M.hand.cards:null;
   if(ph==='show'){
@@ -676,17 +778,17 @@ function rRack(){
 function rPlayers(){
   const st=M.st,isHost=st.host===M.me&&M.mode==='net';
   const ids=st.order||[];
-  const dealer=dealerOf(st);
   const li=ids.map(id=>{
     const inh=st.inHand.includes(id),away=st.away&&st.away[id],bench=st.bench&&st.bench[id];
     let s=away?'Disconnected':bench?'Sitting out':inh?'':'Next hand';
     if(inh&&!away&&st.phase==='set')s=lockedOf(id,'set')?'Pairs locked':'Making pairs…';
     if(inh&&!away&&st.phase==='assign')s=lockedOf(id,'asg')?'Boards locked':'Choosing boards…';
     if(inh&&st.phase==='reveal'&&st.live){const n=st.live.boards.filter(b=>b.lead.includes(id)).length;s=n?`Leading ${n} board${n>1?'s':''}`:'Behind'}
+    if(inh&&st.phase==='tiebreak'&&st.tb)s=st.tb.players.includes(id)?'In the tiebreaker':'Watching tiebreaker';
     if(inh&&st.phase==='show'&&st.res){const n=+st.res.won[id]||0;s=n>0?'Won '+money(n,false):n<0?'Lost '+money(n,false):'Even'}
     let btn='';
     if(isHost&&id!==M.me)btn=bench?`<button class="btn sm" data-act="unbench" data-id="${esc(id)}">Deal in</button>`:`<button class="btn sm" data-act="bench" data-id="${esc(id)}">Sit out</button>`;
-    const badge=(M.mode==='net'&&id===st.host?'<span class="badge">Host</span>':'')+(inh&&id===dealer?'<span class="badge">Dealer</span>':'');
+    const badge=M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':'';
     return `<li><span class="nm">${esc(nm(id))}</span>${badge}<span class="st">${esc(s)}</span><span class="ch ${(st.chips[id]||0)<0?'neg':''}">${money(st.chips[id])}</span>${btn}</li>`;
   }).join('');
   return `<h3>Players</h3><ul class="plist">${li}</ul>`;
@@ -695,7 +797,7 @@ function rHost(){
   const st=M.st,box=$('#hostbox');
   if(st.host!==M.me){
     box.dataset.sig='';
-    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${num(st.mult)}×, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the dealer'}.</p></div>`;
+    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${num(st.mult)}×, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the host'}.</p></div>`;
     return;
   }
   const canDeal=st.phase==='lobby'||st.phase==='show';
@@ -760,7 +862,12 @@ document.addEventListener('click',async e=>{
   if(a==='reveal'){
     if(+el.dataset.step!==M.st.step+1)return;
     if(M.mode==='practice'||M.isHost)return hostReveal();
-    el.disabled=true;return send({t:'rev',step:+el.dataset.step});
+    return;
+  }
+  if(a==='tb'){
+    const tb=M.st.tb;if(!tb||el.dataset.k!==tb.b+'.'+tb.round+'.'+tb.step)return;
+    if(M.mode==='practice'||M.isHost)return hostTb();
+    return;
   }
   if(a==='deal')return M.mode==='practice'?pDeal():netDeal();
   if(a==='resetChips'){if(!confirmBtn(el,'Tap again to reset'))return;const c={};Object.keys(M.st.chips).forEach(k=>c[k]=0);return setState({...M.st,chips:c})}
@@ -794,7 +901,7 @@ function setState(st){M.st=st;if(M.mode==='net')commit();else render()}
 function cancelHand(){
   const st=M.st,chips={...st.chips};
   M.arr={};M.sec=null;
-  setState({...st,phase:'lobby',chips,inHand:[],locks:{},flops:null,runs:null,res:null,live:null,step:0});
+  setState({...st,phase:'lobby',chips,inHand:[],locks:{},flops:null,runs:null,res:null,live:null,step:0,tb:null,tbDone:null});
 }
 
 /* ---------- practice ---------- */
@@ -836,7 +943,7 @@ function hostGame(name){
 function resumeHost(){
   const s=lsGet('scoop.host');if(!s)return;
   leaveNet();
-  M.mode='net';M.isHost=true;M.me=myTok;M.sec=s.sec||null;M.arr=s.arr||{};M.draft=null;
+  M.mode='net';M.isHost=true;M.me=myTok;M.sec=s.sec||null;M.arr=s.arr||{};M.tbSec=s.tbSec||null;M.draft=null;
   M.hand=M.sec&&M.sec.hands&&M.sec.hands[myTok]?{n:M.sec.hand,cards:M.sec.hands[myTok]}:null;
   const away={};(s.st.order||[]).forEach(id=>{if(id!==myTok)away[id]=true});
   startHostPeer(s.code,{stake:5,mult:10,...s.st,...(s.st.v?{}:{sep:true}),v:2,away});
@@ -872,7 +979,6 @@ function onHostMsg(conn,m){
   const id=conn.pid;if(!id||M.conns[id]!==conn)return;
   if(m.t==='set')hostSet(id,m.pairs);
   if(m.t==='asg')hostAsg(id,m.assign);
-  if(m.t==='rev'&&M.st.phase==='reveal'&&id===dealerOf(M.st)&&m.step===M.st.step+1)hostReveal();
 }
 function hostSet(id,pairs){
   const st=M.st;
@@ -906,7 +1012,7 @@ function viewFor(id){
 }
 function commit(){
   if(M.mode!=='net'||!M.isHost){render();return}
-  lsSet('scoop.host',{code:M.code,st:M.st,sec:M.sec,arr:M.arr,at:Date.now()});
+  lsSet('scoop.host',{code:M.code,st:M.st,sec:M.sec,arr:M.arr,tbSec:M.tbSec,at:Date.now()});
   for(const [id,c] of Object.entries(M.conns)){try{if(c.open)c.send(viewFor(id))}catch(e){}}
   render();
 }
@@ -977,8 +1083,9 @@ function leaveNet(){
   $('#worked').innerHTML=`<p class="wl"><strong>Example.</strong> Your pair:</p>${row(pair)}<p class="wl">The board\u2019s five shared cards:</p>${row(board)}<p class="wl">Best five cards: 7, 7, 7, K, K. That\u2019s <strong>${esc(hname(v))}</strong>, a full house. The 2 and the 9 aren\u2019t needed.</p>`;
 }
 
+if(QS.has('debug'))window.__scoop={M,startTiebreak,hostTb,push};
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-16b';
+const SCOOP_VERSION='2026-12-16c';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
