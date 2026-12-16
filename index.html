@@ -139,6 +139,7 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 .res .ld{color:var(--ink);font-size:13px;font-weight:600}
 .b72t{font-style:normal;display:block;width:max-content;margin-top:2px;background:#d9534f;color:#fff;border-radius:6px;padding:0 6px;font-size:11px;font-weight:800}
 .scoop.b72{background:#d9534f;color:#fff}
+.livecards{margin:10px 0}.livecards .mini{flex-wrap:wrap}
 .tieo{font-style:normal;color:var(--mute);font-size:12px;display:block}
 .up{font-style:normal;color:var(--gold);font-weight:800;font-size:12px;display:block;width:max-content;animation:pop .7s ease-out}
 @keyframes pop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.25)}100%{transform:none;opacity:1}}
@@ -268,7 +269,7 @@ select{min-width:7em}
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-18c</p>
+  <p class="ver">Scoop version 2026-12-18d</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -877,7 +878,18 @@ function rReveal(){
     <h3>${st.step?'Next card':'Everyone’s '+U(st).many+' are face up'}</h3>
     <p class="note">The percentage beside each player is their chance to win that board from here (poker players call it <em>equity</em>), worked out from every card that could still come. Watch it swing as each card lands. <strong>takes the lead!</strong> marks a player who the turn has just made the favourite to win that board. <button class="linkbtn" data-act="learn" data-to="l-equity">What is equity?</button></p>
     ${scoopChances(st)}
+    ${liveCards(st)}
     <div class="dealbar">${act}</div>`;
+}
+/* every card that is not face up somewhere on the table: the turns and rivers can only come from these */
+function liveCards(st){
+  const L=st.live;if(!L)return '';
+  const seen=new Set([...(st.flops||[]).flat(),...(st.runs||[]).flat().filter(Boolean)]);
+  L.boards.forEach(b=>b.rows.forEach(r=>(r.pair||[]).forEach(c=>seen.add(c))));
+  const left=fullDeck().filter(c=>!seen.has(c));
+  const need=(st.runs||[]).flat().filter(c=>!c).length;
+  if(!need)return '';
+  return `<div class="livecards"><p class="note"><strong>Cards that can still come (${left.length}):</strong> every other card is face up in someone's ${U(st).one} or on a flop, so it can't be dealt.${isOm(st)&&left.length<12?' With three Omaha players almost the whole deck is on the table, so 100% and 0% are common.':''}</p><span class="mini">${left.map(c=>card(c)).join('')}</span></div>`;
 }
 function rTiebreak(){
   const st=M.st,tb=st.tb,mine=M.mode==='practice'||M.isHost;
@@ -1492,7 +1504,7 @@ function rHostTour(){
 setFmt(FMT);setGame(GAME);
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-18c';
+const SCOOP_VERSION='2026-12-18d';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
