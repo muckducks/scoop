@@ -239,12 +239,12 @@ select{min-width:7em}
     <ul>
       <li>Pick <strong>Tournament</strong> on the main screen instead of Cash game. Everything above works the same way.</li>
       <li>Everyone starts with <strong>100 bets</strong>: 1,000 chips, with the first level at 10 chips a board.</li>
-      <li>The bet per board goes up every few hands (the host chooses how many): 10, 15, 20, 30, 40, 50, 75, 100 and on up. The scoop multiplier stays the same.</li>
+      <li>The bet per board goes up every few hands. The host chooses how many hands, and how big the jumps are: <strong>Slow</strong> (10, 12, 15, 18, 20…), <strong>Standard</strong> (10, 15, 20, 30, 40…), <strong>Fast</strong> (10, 20, 30, 50, 75…) or <strong>Turbo</strong> (10, 25, 50, 100, 200…). Slower structures make for a longer tournament. The scoop multiplier stays the same.</li>
       <li>If you lose more chips than you have, you pay what you've got and you're out. Players who go out on the same hand are placed by who had more chips at the start of it.</li>
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-17c</p>
+  <p class="ver">Scoop version 2026-12-17d</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -966,6 +966,7 @@ document.addEventListener('change',e=>{
   if(e.target.id==='oSep')setState({...st,sep:e.target.checked});
   if(isTour(st)&&!st.tour.entrants){
     if(e.target.id==='oBuy')setState({...st,tour:{...st.tour,buyin:n(e.target.value,0,1000,20)}});
+    if(e.target.id==='oSpeed'&&SPEEDS[e.target.value])setState({...st,tour:{...st.tour,speed:e.target.value}});
     if(e.target.id==='oPer')setState({...st,tour:{...st.tour,per:n(e.target.value,1,20,5)}});
     if(e.target.id==='oTMult')setState({...st,mult:n(e.target.value,1,20,10)});
   }
@@ -1179,6 +1180,15 @@ function leaveNet(){
 if(QS.has('debug'))window.__scoop={M,startTiebreak,hostTb,push};
 /* ---------- tournament ---------- */
 const LEVELS=[10,15,20,30,40,50,75,100,150,200,300,400,500,750,1000,1500,2000,3000,5000,7500,10000];
+/* bet structures, from gentle to aggressive; every one starts at 10 a board so stacks are always 1,000 */
+const SPEEDS={
+  slow:{name:'Slow',note:'small steps, a long game',lv:[10,12,15,18,20,25,30,35,40,50,60,75,90,100,125,150,175,200,250,300,350,400,500,600,750,900,1000,1250,1500,2000,2500,3000,4000,5000,6000,7500,10000]},
+  std:{name:'Standard',note:'a normal tournament pace',lv:LEVELS},
+  fast:{name:'Fast',note:'bets roughly double each level',lv:[10,20,30,50,75,100,150,250,400,600,1000,1500,2500,4000,6000,10000,15000,25000]},
+  turbo:{name:'Turbo',note:'big jumps, a short game',lv:[10,25,50,100,200,400,800,1500,3000,6000,10000,20000,40000]}
+};
+const ladder=t=>(SPEEDS[t&&t.speed]||SPEEDS.std).lv;
+function reach100(t){const i=ladder(t).findIndex(v=>v>=100);return i*t.per+1}
 const T_BETS=100;
 function isTour(st){return !!(st&&st.fmt==='tour'&&st.tour)}
 const usd=n=>{n=Math.round((+n||0)*100)/100;return '$'+(n%1?n.toFixed(2):String(n))};
@@ -1195,8 +1205,8 @@ function setFmt(f){
   document.querySelectorAll('.seg[data-act=fmt]').forEach(b=>{const on=b.dataset.f===FMT;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
   $('#fmtNote').textContent=FMT==='tour'?'Tournament: everyone starts with 100 bets, the bets go up every few hands, players get knocked out, and the top finishers share the prize pool.':'Cash game: play for a set amount per board, as many hands as you like. The host can change the stakes at any time.';
 }
-function newTourState(base){return {...base,fmt:'tour',stake:LEVELS[0],mult:10,level:0,tour:{buyin:20,per:5,entrants:null,start:0,places:{},done:false}}}
-function tourLevelFor(t,hand){return Math.min(LEVELS.length-1,Math.max(0,Math.floor((hand-t.start-1)/t.per)))}
+function newTourState(base){return {...base,fmt:'tour',stake:LEVELS[0],mult:10,level:0,tour:{buyin:20,per:5,speed:'std',entrants:null,start:0,places:{},done:false}}}
+function tourLevelFor(t,hand){return Math.min(ladder(t).length-1,Math.max(0,Math.floor((hand-t.start-1)/t.per)))}
 function tourIds(st,cands){
   const t=st.tour;
   if(!t.entrants)return cands.slice(0,6);
@@ -1206,7 +1216,7 @@ function tourDeal(st,ids){
   let t=st.tour,chips={...st.chips};
   if(!t.entrants){t={...t,entrants:ids.slice(),start:st.hand,places:{},done:false};chips={};ids.forEach(id=>chips[id]=T_BETS*LEVELS[0])}
   const lvl=tourLevelFor(t,st.hand+1);
-  return {...st,tour:t,chips,stake:LEVELS[lvl],level:lvl};
+  return {...st,tour:t,chips,stake:ladder(t)[lvl],level:lvl};
 }
 function levelToast(old,ns){if(old.tour&&old.tour.entrants&&ns.stake!==old.stake)toast(`Level ${ns.level+1}: bets are now ${ns.stake} a board.`)}
 function newTour(){
@@ -1241,7 +1251,7 @@ function renderTourBar(st){
   else{
     const L=st.level||0,inLvl=(st.hand-t.start-1)%t.per,rem=t.per-inLvl-1;
     lv=`<strong>Level ${L+1}</strong> · <strong>${st.stake}</strong> a board · scoop <strong>${(3*st.stake*st.mult).toLocaleString()}</strong> from each player`;
-    if(!t.done)next=rem>0?` · ${rem} more hand${rem>1?'s':''} at this level`:L<LEVELS.length-1?` · bets go up to ${LEVELS[L+1]} next hand`:'';
+    if(!t.done)next=rem>0?` · ${rem} more hand${rem>1?'s':''} at this level`:L<ladder(t).length-1?` · bets go up to ${ladder(t)[L+1].toLocaleString()} next hand`:'';
   }
   const pool=n?`<span class="pz">Prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · ${payText(n,t.buyin)}`:''}</span>`:'';
   el.innerHTML=`<span>${lv}${next}</span>${pool}`;el.hidden=false;
@@ -1297,16 +1307,16 @@ function rHostTour(){
   const st=M.st,t=st.tour,box=$('#hostbox'),started=!!t.entrants;
   const ready=M.mode==='net'?st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).length:st.order.length;
   const n=started?t.entrants.length:Math.max(2,Math.min(6,ready));
-  const info=`Buy-in <strong>${usd(t.buyin)}</strong> · ${started?'':'with '+n+' players, '}prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · pays ${payText(n,t.buyin)}`:''}. Bets go up every ${t.per} hand${t.per>1?'s':''}: ${LEVELS.slice(0,6).join(', ')}… Scoop pays ${st.mult}×.`;
+  const info=`Buy-in <strong>${usd(t.buyin)}</strong> · ${started?'':'with '+n+' players, '}prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · pays ${payText(n,t.buyin)}`:''}. ${(SPEEDS[t.speed]||SPEEDS.std).name} structure (${(SPEEDS[t.speed]||SPEEDS.std).note}): bets go up every ${t.per} hand${t.per>1?'s':''}: ${ladder(t).slice(0,7).join(', ')}… Bets reach 100 a board around hand ${reach100(t)}. Scoop pays ${st.mult}×.`;
   if(st.host!==M.me){box.dataset.sig='';box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting this tournament. ${info}</p></div>`;return}
   const canDeal=(st.phase==='lobby'||st.phase==='show')&&!t.done;
-  const sig=['T',st.phase,t.buyin,t.per,st.mult,st.sep,st.auto,canDeal,started,t.done,n].join();
+  const sig=['T',st.phase,t.buyin,t.per,t.speed,st.mult,st.sep,st.auto,canDeal,started,t.done,n].join();
   if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
   box.dataset.sig=sig;
   const opt=(id,label,vals,cur,fmt)=>`<label for="${id}">${label}<select id="${id}">${vals.map(v=>`<option value="${v}" ${v===cur?'selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
   box.innerHTML=`<div class="opts">
     <div class="row">${t.done?'<button class="btn go" data-act="newTour">Start a new tournament</button>':`<button class="btn go" data-act="deal" ${canDeal?'':'disabled'}>${started?'Deal next hand':'Start the tournament'}</button>${!canDeal&&st.phase!=='lobby'?'<button class="btn sm" data-act="cancel">Cancel hand</button>':''}`}</div>
-    ${started?'':opt('oBuy','Buy-in per player',[0,5,10,20,25,50,100],t.buyin,v=>v?usd(v):'Free (just for fun)')+opt('oPer','Bets go up every',[3,5,8,10],t.per,v=>v+' hands')+opt('oTMult','Scoop multiplier',[5,10,15,20],st.mult,v=>v+'×')}
+    ${started?'':opt('oBuy','Buy-in per player',[0,5,10,20,25,50,100],t.buyin,v=>v?usd(v):'Free (just for fun)')+opt('oSpeed','Bet structure',Object.keys(SPEEDS),t.speed||'std',k=>SPEEDS[k].name)+opt('oPer','Bets go up every',[3,5,8,10],t.per,v=>v+' hands')+opt('oTMult','Scoop multiplier',[5,10,15,20],st.mult,v=>v+'×')}
     <p class="note" style="margin:0">${info}</p>
     <p class="note" style="margin:0">Everyone starts with ${(T_BETS*LEVELS[0]).toLocaleString()} chips: ${T_BETS} bets at the first level.</p>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
@@ -1317,7 +1327,7 @@ function rHostTour(){
 setFmt(FMT);
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-17c';
+const SCOOP_VERSION='2026-12-17d';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
