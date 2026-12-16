@@ -129,6 +129,17 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 .words{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:8px 14px}
 .words dt{font-weight:800}.words dd{margin:0;color:var(--mute)}
 @media(max-width:520px){.words{grid-template-columns:minmax(0,1fr)}.words dd{margin-bottom:6px}}
+.card.flip{animation:flip .55s ease-out}
+@keyframes flip{0%{transform:rotateY(90deg) scale(1.08);box-shadow:0 0 0 3px var(--gold)}60%{transform:none;box-shadow:0 0 0 3px var(--gold),0 0 24px var(--gold)}100%{transform:none}}
+.res li.lead{background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.res .ld{color:var(--ink);font-size:13px;font-weight:600}
+.up{font-style:normal;color:var(--gold);font-weight:800;font-size:12px;display:block;width:max-content;animation:pop .7s ease-out}
+@keyframes pop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.25)}100%{transform:none;opacity:1}}
+.alert{margin:0 0 12px;padding:12px 14px;border-radius:14px;background:#b8202e;color:#fff;font-weight:800;animation:pop .6s ease-out}
+.btn.big{min-height:56px;font-size:19px;padding:0 28px}
+@media(max-width:719px){.game.ph-reveal{padding-bottom:84px}.dealbar{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:5;display:flex;justify-content:center}.dealbar .btn{box-shadow:0 8px 28px rgba(0,0,0,.55)}.dealbar .dealing{margin:0;background:#0c3a2c;padding:12px 18px;border-radius:999px;border:1px solid var(--gold);box-shadow:0 8px 28px rgba(0,0,0,.55)}}
+.dealing{font-weight:600;color:var(--gold)}
+@media(prefers-reduced-motion:reduce){.card.flip,.up,.alert{animation:none}}
 .rules{margin:8px 0 40px;background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
 .rules summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .rules ol{padding-left:20px;max-width:70ch}
@@ -188,7 +199,7 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
       <li><strong>Split them into three pairs</strong>, A, B and C, and lock them in. Once locked, your pairs can't change.</li>
       <li><strong>Three boards get their first shared cards.</strong> Each board gets three cards face up that everyone can use. Poker calls these first three shared cards <em>the flop</em>.</li>
       <li><strong>Put one pair on each board</strong>, then lock in. While you're choosing, each board shows the hand your pair would make with its cards so far.</li>
-      <li><strong>Two more shared cards finish every board:</strong> the 4th card (<em>the turn</em>) and the 5th card (<em>the river</em>). By default the same two cards land on all three boards. The host can switch to different cards for each board.</li>
+      <li><strong>Everyone's pairs flip face up.</strong> The dealer (marked on the player list, and it rotates each hand) taps to deal the 4th shared card (<em>the turn</em>), then the 5th (<em>the river</em>). After each card you can watch every hand on every board change. By default the same two cards land on all three boards; the host can switch to different cards per board, dealt one at a time, or have them dealt automatically.</li>
       <li><strong>Each board is scored on its own.</strong> Your hand there is the best five cards you can make from your pair plus that board's five shared cards, exactly as in Texas Hold'em. The best hand wins the board, and every other player pays the winner ($5 by default). If players tie for best, they split it.</li>
       <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
     </ol>
@@ -291,12 +302,11 @@ function score5(cs){
 }
 function best(cs){
   if(cs.length===5)return score5(cs);
-  let b=-1;
-  for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){
-    const v=score5(cs.filter((_,x)=>x!==i&&x!==j));if(v>b)b=v;
-  }
-  return b;
+  let b=-1;const n=cs.length,k=n-5;
+  const rec=(from,ex)=>{if(ex.length===k){const v=score5(cs.filter((_,x)=>!ex.includes(x)));if(v>b)b=v;return}for(let i=from;i<n;i++)rec(i+1,[...ex,i])};
+  rec(0,[]);return b;
 }
+const cat=v=>Math.floor(v/13**5);
 function hname(v){
   const c=Math.floor(v/13**5),k=i=>Math.floor(v/13**(4-i))%13;
   switch(c){
@@ -325,7 +335,7 @@ function newHand(st,ids){
   const sec=deal(st.sep,ids);
   const chips={...st.chips};ids.forEach(id=>{chips[id]=chips[id]??0});
   sec.hand=st.hand+1;
-  return {sec,st:{...st,hand:st.hand+1,phase:'set',inHand:ids,chips,flops:null,runs:null,res:null,hands:null}};
+  return {sec,st:{...st,hand:st.hand+1,phase:'set',inHand:ids,chips,flops:null,runs:null,res:null,hands:null,live:null,step:0}};
 }
 const runOf=(runs,b)=>runs[runs.length===3?b:0];
 const cents=n=>Math.round(n*100)/100;
@@ -355,6 +365,53 @@ function showdown(st,sec,arr){
   const chips={...st.chips};
   ids.forEach(id=>{won[id]=cents(won[id]);chips[id]=cents((chips[id]||0)+won[id])});
   return {boards,won,scoop,chips,stake,mult,pairs:Object.fromEntries(ids.map(id=>[id,arr[id].pairs]))};
+}
+/* reveal: turn and river one card at a time */
+const stepPos=(sep,k)=>sep?[(k-1)%3,k<=3?0:1]:[0,k-1];
+const dealerOf=st=>st.inHand.length?st.inHand[(st.hand-1)%st.inHand.length]:null;
+function liveFor(st,sec,arr,step,prev){
+  const sep=sec.runs.length===3;
+  const runs=sec.runs.map(()=>[null,null]);
+  for(let k=1;k<=step;k++){const [ri,ci]=stepPos(sep,k);runs[ri][ci]=sec.runs[ri][ci]}
+  const boards=[0,1,2].map(b=>{
+    const bc=[...sec.flops[b],...runOf(runs,b).filter(Boolean)];
+    const rows=st.inHand.map(id=>{
+      const p=arr[id].pairs[arr[id].assign[b]],v=best([...p,...bc]);
+      const pr=prev&&prev.boards[b].rows.find(x=>x.id===id);
+      return {id,pair:p,v,name:hname(v),up:!!(pr&&cat(v)>cat(pr.v))};
+    });
+    const top=Math.max(...rows.map(r=>r.v));
+    return {rows,lead:rows.filter(r=>r.v===top).map(r=>r.id)};
+  });
+  return {runs,live:{boards}};
+}
+function nextLabel(st){
+  const sep=st.runs&&st.runs.length===3,[ri,ci]=stepPos(sep,(st.step||0)+1);
+  return (ci?'river':'turn')+(sep?' on board '+(ri+1):'');
+}
+function scoopWatch(st){
+  const L=st.live;if(!L)return null;
+  const w=L.boards[0].lead;
+  return w.length===1&&L.boards.every(b=>b.lead.length===1&&b.lead[0]===w[0])?w[0]:null;
+}
+function enterReveal(){
+  const st=M.st,L=liveFor(st,M.sec,M.arr,0,null);
+  M.st={...st,phase:'reveal',step:0,runs:L.runs,live:L.live};
+}
+function hostReveal(){
+  const st=M.st;if(st.phase!=='reveal'||!M.sec)return;
+  const total=M.sec.runs.length===3?6:2,step=st.step+1;
+  const L=liveFor(st,M.sec,M.arr,step,st.live);
+  if(step>=total){const res=showdown(st,M.sec,M.arr);M.st={...st,phase:'show',step,runs:M.sec.runs,live:L.live,res,chips:res.chips}}
+  else M.st={...st,step,runs:L.runs,live:L.live};
+  if(M.mode==='net')commit();else render();
+}
+let autoKey=null;
+function scheduleAuto(){
+  const st=M.st;
+  if(!st||!M.isHost||st.phase!=='reveal'||!st.auto)return;
+  const key=M.code+':'+st.hand+':'+st.step;if(autoKey===key)return;autoKey=key;
+  setTimeout(()=>{if(M.st&&M.st.phase==='reveal'&&M.st.auto&&M.st.hand+':'+M.st.step===key.split(':').slice(1).join(':'))hostReveal()},st.step?2600:1800);
 }
 const money=(n,sign=true)=>{n=cents(+n||0);const a=Math.abs(n),t='$'+(a%1?a.toFixed(2):a);return sign?(n<0?'−':n>0?'+':'')+t:t};
 function validArr(hand,a){
@@ -420,11 +477,13 @@ function render(){
   }
   ensureDraft();
   $('#game').classList.toggle('ph-set',st.phase==='set');
+  $('#game').classList.toggle('ph-reveal',st.phase==='reveal');
   $('#status').textContent=statusText();
   $('#boards').innerHTML=rBoards();
   $('#rack').innerHTML=rRack();
   $('#players').innerHTML=rPlayers();
   rHost();
+  scheduleAuto();
 }
 function renderTools(){
   let h='<button class="btn sm" data-act="learn">Poker basics</button>';
@@ -443,6 +502,7 @@ function statusText(){
   if(st.phase==='lobby')return M.mode==='net'?(M.isHost?'Share your game code. Deal when everyone has joined.':`Waiting for ${nm(st.host)} to deal.`):'Ready to deal.';
   if(st.phase==='set'){const n=waitingOn('set');return `Hand ${st.hand}: set your pairs. Waiting on ${n} player${n===1?'':'s'}.`}
   if(st.phase==='assign'){const n=waitingOn('asg');return `Hand ${st.hand}: put one pair on each flop. Waiting on ${n} player${n===1?'':'s'}.`}
+  if(st.phase==='reveal'){const sw=scoopWatch(st);return `Hand ${st.hand}: ${st.auto?'dealing':M.mode==='practice'||dealerOf(st)===M.me?'you deal':nm(dealerOf(st))+' deals'} the ${nextLabel(st)}.`+(sw?` Scoop alert: ${nm(sw)} leads every board!`:'')}
   if(st.phase==='show'){const r=st.res;return r&&r.scoop!=null?`Hand ${st.hand}: ${nm(r.scoop)} scooped!`:`Hand ${st.hand} complete.`}
   return '';
 }
@@ -452,20 +512,43 @@ function rBoards(){
   return [0,1,2].map(b=>{
     const fl=st.flops&&st.flops[b];
     const run=st.runs&&runOf(st.runs,b);
-    const cs=[0,1,2].map(i=>card(fl?fl[i]:(ph==='set'?'?':''))).join('')+[0,1].map(i=>card(run?run[i]:(fl?'?':''))).join('');
+    const cs=[0,1,2].map(i=>fc(fl?fl[i]:(ph==='set'?'?':''),b,'f'+i)).join('')+[0,1].map(i=>fc(run&&run[i]?run[i]:(fl?'?':''),b,'r'+i)).join('');
     let below='';
     if(ph==='assign'&&inMe()&&fl){
       const pi=d.assign[b],p=pi!=null?d.pairs[pi]:null;
       below=p&&p.length===2?`<div class="slot full"><span class="tag">${'ABC'[pi]}</span><span class="mini">${p.map(c=>card(c)).join('')}</span><span>${esc(hname(score5([...p,...fl])))}</span></div>`
         :`<div class="slot">${picking?(d.sel!=null?'Tap to put pair '+'ABC'[d.sel]+' here':'Choose a pair below, then tap here'):'No pair'}</div>`;
     }
-    if(ph==='show'&&res&&res.boards&&res.boards[b]){
-      const bd=res.boards[b];
-      const rows=[...bd.rows].sort((x,y)=>y.v-x.v);
-      below=`<ul class="res">${rows.map(r=>{const w=bd.win.includes(r.id);return `<li class="${w?'win':''}"><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}</span>${w?`<b>${money(bd.pay[r.id])}</b>`:''}</li>`}).join('')}</ul>`;
-    }
+    if((ph==='show'&&res&&res.boards&&res.boards[b])||(ph==='reveal'&&st.live))below=rowsHTML(b);
     return `<article class="board ${picking?'pick':''}" ${picking?`data-act="bd" data-b="${b}" role="button" tabindex="0"`:''}><h3><span>Board ${b+1}</span><span>${ph==='set'?'Flop after pairs lock':''}</span></h3><div class="cards">${cs}</div>${below}</article>`;
   }).join('');
+}
+const seen=new Set();
+function fc(c,b,slot){
+  if(!isCard(c))return card(c);
+  const k=M.st.hand+':'+b+':'+slot;
+  if(seen.has(k))return card(c);
+  seen.add(k);return card(c,'flip');
+}
+function rowsHTML(b){
+  const st=M.st,res=st.phase==='show'&&st.res?st.res.boards[b]:null,live=st.live&&st.live.boards[b];
+  const rows=[...(res?res.rows:live.rows)].sort((x,y)=>y.v-x.v);
+  const lead=res?res.win:live.lead;
+  return `<ul class="res">${rows.map(r=>{
+    const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up;
+    const tag=res?(w?`<b>${money(res.pay[r.id])}</b>`:''):(w?`<b class="ld">${lead.length>1?'Tied':'Leading'}</b>`:'');
+    return `<li class="${w?(res?'win':'lead'):''}"><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">improved!</em>':''}</span>${tag}</li>`;
+  }).join('')}</ul>`;
+}
+function rReveal(){
+  const st=M.st,sw=scoopWatch(st),dl=dealerOf(st);
+  const mine=M.mode==='practice'||M.isHost||dl===M.me;
+  const lbl=nextLabel(st);
+  const act=st.auto?`<p class="dealing">Dealing the ${esc(lbl)}…</p>`:mine?`<button class="btn go big" data-act="reveal" data-step="${st.step+1}">Deal the ${esc(lbl)}</button>`:`<p class="dealing">Waiting for ${esc(nm(dl))} to deal the ${esc(lbl)}…</p>`;
+  return `${sw?`<p class="alert">Scoop alert! ${esc(nm(sw))} ${sw===M.me?'lead':'leads'} all three boards.</p>`:''}
+    <h3>${st.step?'Next card':'Everyone’s pairs are face up'}</h3>
+    <p class="note">Watch each board as the cards come. The hand names update after every card, and <strong>improved!</strong> marks a player whose hand just got better.</p>
+    <div class="dealbar">${act}</div>`;
 }
 function invite(){
   return `<div class="invite"><p>Send this code to the other players:</p><p class="big">${esc(M.code)}</p><p class="note">Or send them the link, which fills in the code: <span class="lnk">${esc(joinLink())}</span></p><button class="btn sm" data-act="copy">Copy invite link</button></div>`;
@@ -476,6 +559,7 @@ function rRack(){
     if(M.mode==='net'&&M.isHost)return `<h3>Invite players</h3>${invite()}`;
     return `<h3>Your hand</h3><p>${M.mode==='net'?'You’re in. The host will deal when everyone has joined.':'Deal to start.'}</p>`;
   }
+  if(ph==='reveal')return rReveal();
   if(!inMe())return `<h3>Watching</h3><p>You’re not in this hand. ${M.mode==='net'?'The host will deal you into the next one.':''}</p>`;
   const hand=M.hand&&M.hand.n===st.hand?M.hand.cards:null;
   if(ph==='show'){
@@ -511,16 +595,17 @@ function rRack(){
 function rPlayers(){
   const st=M.st,isHost=st.host===M.me&&M.mode==='net';
   const ids=st.order||[];
-  const dealer=st.inHand.length?st.inHand[(st.hand-1)%st.inHand.length]:null;
+  const dealer=dealerOf(st);
   const li=ids.map(id=>{
     const inh=st.inHand.includes(id),away=st.away&&st.away[id],bench=st.bench&&st.bench[id];
     let s=away?'Disconnected':bench?'Sitting out':inh?'':'Next hand';
     if(inh&&!away&&st.phase==='set')s=lockedOf(id,'set')?'Pairs locked':'Making pairs…';
     if(inh&&!away&&st.phase==='assign')s=lockedOf(id,'asg')?'Boards locked':'Choosing boards…';
+    if(inh&&st.phase==='reveal'&&st.live){const n=st.live.boards.filter(b=>b.lead.includes(id)).length;s=n?`Leading ${n} board${n>1?'s':''}`:'Behind'}
     if(inh&&st.phase==='show'&&st.res){const n=+st.res.won[id]||0;s=n>0?'Won '+money(n,false):n<0?'Lost '+money(n,false):'Even'}
     let btn='';
     if(isHost&&id!==M.me)btn=bench?`<button class="btn sm" data-act="unbench" data-id="${esc(id)}">Deal in</button>`:`<button class="btn sm" data-act="bench" data-id="${esc(id)}">Sit out</button>`;
-    const badge=M.mode==='net'?(id===st.host?'<span class="badge">Host</span>':''):(id===dealer?'<span class="badge">Button</span>':'');
+    const badge=(M.mode==='net'&&id===st.host?'<span class="badge">Host</span>':'')+(inh&&id===dealer?'<span class="badge">Dealer</span>':'');
     return `<li><span class="nm">${esc(nm(id))}</span>${badge}<span class="st">${esc(s)}</span><span class="ch ${(st.chips[id]||0)<0?'neg':''}">${money(st.chips[id])}</span>${btn}</li>`;
   }).join('');
   return `<h3>Players</h3><ul class="plist">${li}</ul>`;
@@ -529,11 +614,11 @@ function rHost(){
   const st=M.st,box=$('#hostbox');
   if(st.host!==M.me){
     box.dataset.sig='';
-    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${num(st.mult)}×, ${st.sep?'separate':'shared'} turn and river.</p></div>`;
+    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${num(st.mult)}×, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the dealer'}.</p></div>`;
     return;
   }
   const canDeal=st.phase==='lobby'||st.phase==='show';
-  const sig=[st.phase,st.stake,st.mult,st.sep,canDeal].join();
+  const sig=[st.phase,st.stake,st.mult,st.sep,st.auto,canDeal].join();
   if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
   box.dataset.sig=sig;
   box.innerHTML=`<div class="opts">
@@ -543,6 +628,7 @@ function rHost(){
     <label for="oMult">Scoop pays this many times more<input type="number" id="oMult" min="1" max="100" value="${st.mult}" ${canDeal?'':'disabled'}></label>
     <p class="note" style="margin:0">A scoop: each other player pays ${money(3*st.stake*st.mult,false)} instead of ${money(3*st.stake,false)}.</p>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
+    <label for="oAuto">Deal turn and river automatically<input type="checkbox" id="oAuto" ${st.auto?'checked':''}></label>
     <div class="row"><button class="btn sm" data-act="resetChips" ${canDeal?'':'disabled'}>Reset everyone to $0</button></div>
   </div>`;
 }
@@ -586,6 +672,11 @@ document.addEventListener('click',async e=>{
     if(M.isHost)return hostAsg(M.me,d.assign);
     return send({t:'asg',assign:d.assign});
   }
+  if(a==='reveal'){
+    if(+el.dataset.step!==M.st.step+1)return;
+    if(M.mode==='practice'||M.isHost)return hostReveal();
+    el.disabled=true;return send({t:'rev',step:+el.dataset.step});
+  }
   if(a==='deal')return M.mode==='practice'?pDeal():netDeal();
   if(a==='resetChips'){if(!confirmBtn(el,'Tap again to reset'))return;const c={};Object.keys(M.st.chips).forEach(k=>c[k]=0);return setState({...M.st,chips:c})}
   if(a==='cancel'){if(!confirmBtn(el,'Tap again to cancel'))return;return cancelHand()}
@@ -612,12 +703,13 @@ document.addEventListener('change',e=>{
   if(e.target.id==='oStake'){let v=Math.round(+e.target.value*4)/4;setState({...st,stake:Number.isFinite(v)&&v>=0.25?Math.min(1000,v):5})}
   if(e.target.id==='oMult')setState({...st,mult:n(e.target.value,1,100,10)});
   if(e.target.id==='oSep')setState({...st,sep:e.target.checked});
+  if(e.target.id==='oAuto')setState({...st,auto:e.target.checked});
 });
 function setState(st){M.st=st;if(M.mode==='net')commit();else render()}
 function cancelHand(){
   const st=M.st,chips={...st.chips};
   M.arr={};M.sec=null;
-  setState({...st,phase:'lobby',chips,inHand:[],locks:{},flops:null,runs:null,res:null});
+  setState({...st,phase:'lobby',chips,inHand:[],locks:{},flops:null,runs:null,res:null,live:null,step:0});
 }
 
 /* ---------- practice ---------- */
@@ -643,8 +735,8 @@ function pLockSet(){
 }
 function pLockAsg(){
   M.loc.asg=M.st.hand;render();
-  const arr={...M.bot,you:{pairs:M.draft.pairs,assign:M.draft.assign}};
-  setTimeout(()=>{const res=showdown(M.st,M.sec,arr);M.st={...M.st,phase:'show',runs:M.sec.runs,res,chips:res.chips};render()},600);
+  M.arr={...M.bot,you:{pairs:M.draft.pairs,assign:M.draft.assign}};
+  setTimeout(()=>{enterReveal();render()},500);
 }
 
 /* ---------- online: host ---------- */
@@ -695,6 +787,7 @@ function onHostMsg(conn,m){
   const id=conn.pid;if(!id||M.conns[id]!==conn)return;
   if(m.t==='set')hostSet(id,m.pairs);
   if(m.t==='asg')hostAsg(id,m.assign);
+  if(m.t==='rev'&&M.st.phase==='reveal'&&id===dealerOf(M.st)&&m.step===M.st.step+1)hostReveal();
 }
 function hostSet(id,pairs){
   const st=M.st;
@@ -710,7 +803,7 @@ function advance(){
   const st=M.st;
   if(st.phase==='set'&&st.inHand.every(id=>lockedOf(id,'set'))){M.st={...st,phase:'assign',flops:M.sec.flops};if(M.draft)M.draft.sel=0}
   else if(st.phase==='assign'&&st.inHand.every(id=>lockedOf(id,'asg'))){
-    const res=showdown(st,M.sec,M.arr);M.st={...st,phase:'show',runs:M.sec.runs,res,chips:res.chips};
+    enterReveal();
   }
 }
 function netDeal(){
