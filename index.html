@@ -163,6 +163,11 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 #fmtNote{margin:8px 0 0;max-width:34em}
 .tourbar{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between;margin-top:18px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.25);border:1px solid var(--gold);font-size:15px}
 .tourbar strong{color:var(--gold)}
+.plist .ch small.dl{display:block;text-align:right;font-size:12px;font-weight:600;color:var(--mute)}
+.plist .ch small.dl.gain{color:#9be7a4}.plist .ch small.dl.loss{color:#ffb4a8}
+.plist .ch.bump{animation:chipbump .9s ease-out}
+@keyframes chipbump{0%{transform:scale(1.35);color:#fff}100%{transform:scale(1)}}
+.handres{margin:0 0 12px;padding:10px 14px;border-radius:12px;background:rgba(0,0,0,.22);border:1px solid var(--line)}
 .champ .stand{padding-left:22px;display:grid;gap:4px;max-width:420px}
 .champ .stand li span{font-weight:600}.champ .stand li b{float:right;color:var(--gold)}
 .rules h4{margin:16px 0 4px}.rules ul{padding-left:20px;max-width:70ch}
@@ -244,7 +249,7 @@ select{min-width:7em}
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-17d</p>
+  <p class="ver">Scoop version 2026-12-17e</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -1214,14 +1219,14 @@ function tourIds(st,cands){
 }
 function tourDeal(st,ids){
   let t=st.tour,chips={...st.chips};
-  if(!t.entrants){t={...t,entrants:ids.slice(),start:st.hand,places:{},done:false};chips={};ids.forEach(id=>chips[id]=T_BETS*LEVELS[0])}
+  if(!t.entrants){t={...t,entrants:ids.slice(),start:st.hand,places:{},done:false,last:null};chips={};ids.forEach(id=>chips[id]=T_BETS*LEVELS[0])}
   const lvl=tourLevelFor(t,st.hand+1);
   return {...st,tour:t,chips,stake:ladder(t)[lvl],level:lvl};
 }
 function levelToast(old,ns){if(old.tour&&old.tour.entrants&&ns.stake!==old.stake)toast(`Level ${ns.level+1}: bets are now ${ns.stake} a board.`)}
 function newTour(){
   const st=M.st;M.arr={};M.sec=null;
-  setState({...st,phase:'lobby',inHand:[],locks:{},flops:null,runs:null,res:null,live:null,step:0,tb:null,tbDone:null,stake:LEVELS[0],level:0,chips:{},tour:{...st.tour,entrants:null,places:{},done:false}});
+  setState({...st,phase:'lobby',inHand:[],locks:{},flops:null,runs:null,res:null,live:null,step:0,tb:null,tbDone:null,stake:LEVELS[0],level:0,chips:{},tour:{...st.tour,entrants:null,places:{},done:false,last:null}});
 }
 /* chips can't go below zero: losers pay what they have, winners share what was paid in proportion to what they won */
 function settleTour(st,ns){
@@ -1239,8 +1244,21 @@ function settleTour(st,ns){
   bust.forEach(id=>{t.places[id]=place;busted.push({id,place});place--});
   const left=t.entrants.filter(id=>!(id in t.places));
   if(left.length===1){t.places[left[0]]=1;t.done=true}
+  if(capped){ // show what each board winner actually collected
+    res.boards=res.boards.map(bd=>{const pay={};Object.entries(bd.pay).forEach(([id,v])=>{pay[id]=net[id]>0?Math.round(v*won[id]/net[id]):v});return {...bd,pay}});
+  }
   Object.assign(res,{won,capped,busted,chips});
+  t.last={n:st.hand,won,scoop:res.scoop||null,one:res.boards.every(b=>b.win.length===1)&&new Set(res.boards.map(b=>b.win[0])).size===ids.length};
   return {...ns,res,chips,tour:t};
+}
+/* one line saying why the chips moved (or didn't) this hand */
+function handWhy(L){
+  const W=id=>id===M.me?'You':nm(id),won=L.won,ids=Object.keys(won);
+  if(L.scoop)return `${W(L.scoop)} scooped all three boards and collected ${won[L.scoop].toLocaleString()} chips.`;
+  if(ids.every(id=>!won[id])){
+    return L.one?'Each player won one board, so everyone paid and collected the same amount. No chips changed hands.':'The wins and losses evened out, so no chips changed hands this hand.';
+  }
+  return ids.filter(id=>won[id]).sort((a,b)=>won[b]-won[a]).map(id=>`${W(id)} ${won[id]>0?'+':'−'}${Math.abs(won[id]).toLocaleString()}`).join(' · ');
 }
 function renderTourBar(st){
   const el=$('#tourbar');
@@ -1260,6 +1278,7 @@ function tourRack(st){
   const t=st.tour,r=st.res;let top='';
   if(st.phase==='show'&&r){
     (r.busted||[]).forEach(b=>{const pz=t.buyin&&prizeList(t.entrants.length,t.buyin)[b.place-1];top+=`<p class="alert">${b.id===M.me?'You are':esc(nm(b.id))+' is'} out in ${ord(b.place)} place${pz?` and ${b.id===M.me?'win':'wins'} ${usd(pz)}`:''}.</p>`});
+    if(t.last&&t.last.n===st.hand)top+=`<p class="handres"><strong>Hand ${st.hand} chips:</strong> ${esc(handWhy(t.last))}</p>`;
     if(r.capped)top+=`<p class="note">Someone didn't have enough chips to pay in full, so the winners shared what they had.</p>`;
   }
   if(t.done){
@@ -1277,6 +1296,7 @@ function tourRack(st){
   if(t.entrants&&!t.entrants.includes(M.me)&&st.phase!=='reveal'&&st.phase!=='tiebreak')return top+`<h3>Watching</h3><p>This tournament started before you joined. You can watch, and you'll be able to play in the next one.</p>`;
   return top+rRack();
 }
+const chipSeen={};
 function rPlayersTour(){
   const st=M.st,t=st.tour,isHost=st.host===M.me&&M.mode==='net';
   const entr=t.entrants||(st.order||[]).filter(id=>M.mode!=='net'||id===M.me||!st.away[id]);
@@ -1295,7 +1315,9 @@ function rPlayersTour(){
     if(inh&&st.phase==='show'&&st.res){const n=+st.res.won[id]||0;s=n>0?'Won '+n.toLocaleString():n<0?'Lost '+(-n).toLocaleString():'Even'}
     return s;
   };
-  const row=(id,s,ch,btn='')=>`<li><span class="nm">${esc(nm(id))}</span>${M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':''}<span class="st">${esc(s)}</span><span class="ch">${ch}</span>${btn}</li>`;
+  const L=t.last,dl=id=>{if(!L||!(id in L.won))return '';const v=L.won[id];return `<small class="dl ${v>0?'gain':v<0?'loss':''}">${v>0?'+':v<0?'−':'±'}${Math.abs(v).toLocaleString()}${st.hand>L.n?' last hand':''}</small>`};
+  const bump=id=>{const c=st.chips[id],was=chipSeen[id];chipSeen[id]=c;return t.entrants&&was!=null&&was!==c?' bump':''};
+  const row=(id,s,ch,btn='')=>`<li><span class="nm">${esc(nm(id))}</span>${M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':''}<span class="st">${esc(s)}</span><span class="ch${ch==='—'?'':bump(id)}">${ch}${ch==='—'?'':dl(id)}</span>${btn}</li>`;
   const benchBtn=id=>isHost&&id!==M.me?(st.bench&&st.bench[id]?`<button class="btn sm" data-act="unbench" data-id="${esc(id)}">Deal in</button>`:`<button class="btn sm" data-act="bench" data-id="${esc(id)}">Sit out</button>`):'';
   const li=[...champ.map(id=>row(id,'Champion'+(pz[0]?' · wins '+usd(pz[0]):''),(st.chips[id]||0).toLocaleString())),
     ...alive.map(id=>row(id,status(id),t.entrants?(st.chips[id]||0).toLocaleString():(T_BETS*LEVELS[0]).toLocaleString(),benchBtn(id))),
@@ -1327,7 +1349,7 @@ function rHostTour(){
 setFmt(FMT);
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-17d';
+const SCOOP_VERSION='2026-12-17e';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
