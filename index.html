@@ -190,7 +190,7 @@ select{min-width:7em}
   <section id="start" class="hero">
     <div>
       <h2>Win all three boards. Take the lot.</h2>
-      <p>A three-board twist on Texas Hold'em poker. You get six cards and split them into three pairs. Shared cards are dealt onto three boards, and you choose which pair plays on each. The best poker hand wins each board, and every other player pays the winner. Win all three boards and you scoop: the payout is ten times bigger.</p>
+      <p>A three-board twist on Texas Hold'em poker. You get six cards and split them into three pairs. Shared cards are dealt onto three boards, and you choose which pair plays on each. The best poker hand wins each board, and every other player pays the winner. Win all three boards and you scoop: every other player pays you ten times the bet.</p>
       <p class="newbie">Never played poker? <button class="linkbtn" data-act="learn">Start with the five-minute crash course</button>.</p>
       <div class="fmtbox">
         <div class="fmt" role="group" aria-label="Game type"><button class="seg" data-act="fmt" data-f="cash">Cash game</button><button class="seg" data-act="fmt" data-f="tour">Tournament</button></div>
@@ -238,7 +238,7 @@ select{min-width:7em}
       <li><strong>Put one pair on each board</strong>, then lock in. While you're choosing, each board shows the hand your pair would make with its cards so far.</li>
       <li><strong>Everyone's pairs flip face up.</strong> The host taps to deal the 4th shared card (<em>the turn</em>), then the 5th (<em>the river</em>). After each card you can watch every hand on every board change. Each board gets its own turn and river, dealt one board at a time: board 1 runs out completely, then board 2, then board 3. The host can switch to one shared turn and river for all three boards, or have the cards dealt automatically.</li>
       <li><strong>Each board is scored on its own.</strong> Your hand there is the best five cards you can make from your pair plus that board's five shared cards, exactly as in Texas Hold'em. The best hand wins the board, and every other player pays the winner ($5 by default). If players tie for best, that board goes to a <strong>tiebreaker</strong>: after all three boards are dealt, the tied players each get two new cards from a fresh deck, the host deals a new flop, turn and river, and the best hand wins the board. If they tie again, they go again.</li>
-      <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
+      <li><strong>Scoop!</strong> Win all three boards outright and every other player pays you ten times the bet. At $5 a board, every other player pays you $50 (ten times the $5 bet) instead of $15 for three separate boards. The host can change the stake and the multiplier.</li>
     </ol>
     <h4>Tournament format</h4>
     <ul>
@@ -249,7 +249,7 @@ select{min-width:7em}
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-17e</p>
+  <p class="ver">Scoop version 2026-12-17f</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -313,7 +313,7 @@ select{min-width:7em}
         <dt>Kicker</dt><dd>A leftover card used to break a tie between similar hands.</dd>
         <dt>Split</dt><dd>A tie. The winners share that board's winnings.</dd>
         <dt>Stake</dt><dd>What each losing player pays the winner of a board.</dd>
-        <dt>Scoop</dt><dd>Winning all three boards in one hand. Rare, and it pays ten times as much.</dd>
+        <dt>Scoop</dt><dd>Winning all three boards in one hand. Rare, and every other player pays you ten times the bet.</dd>
       </dl>
     </section>
     <section id="l-tips">
@@ -400,6 +400,8 @@ function newHand(st,ids){
 }
 const runOf=(runs,b)=>runs[runs.length===3?b:0];
 const cents=n=>Math.round(n*100)/100;
+/* what each other player pays a scoop: cash game = multiplier x the bet; tournament = multiplier x all three boards */
+const scoopEach=(st,stake,mult)=>isTour(st)?3*stake*mult:stake*mult;
 function showdown(st,sec,arr,over){
   const ids=st.inHand,stake=st.stake,mult=st.mult;
   const boards=[0,1,2].map(b=>{
@@ -415,9 +417,10 @@ function showdown(st,sec,arr,over){
   let scoop=null;const w=boards[0].win;
   if(w.length===1&&boards.every(b=>b.win.length===1&&b.win[0]===w[0])){
     scoop=w[0];
-    boards.forEach(bd=>{bd.pay={[scoop]:cents((ids.length-1)*stake*mult)}});
-    ids.forEach(id=>{if(id!==scoop)won[id]=-3*stake*mult});
-    won[scoop]=cents((ids.length-1)*3*stake*mult);
+    const each=scoopEach(st,stake,mult);
+    boards.forEach(bd=>{bd.pay={[scoop]:isTour(st)?cents((ids.length-1)*each/3):null}});
+    ids.forEach(id=>{if(id!==scoop)won[id]=-each});
+    won[scoop]=cents((ids.length-1)*each);
   }else{
     boards.forEach(bd=>{
       ids.forEach(id=>{if(!bd.win.includes(id))won[id]-=stake});
@@ -737,7 +740,7 @@ function rowsHTML(b){
     const complete=!!(st.runs&&runOf(st.runs,b).every(Boolean));
     const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up&&(!complete||(w&&lead.length===1&&!(res&&res.tied)&&tbw==null));
     const e=!res&&live.eq?Math.max(0,Math.min(1,+live.eq[r.id]||0)):null;
-    const tag=res?(w?`<b>${money(res.pay[r.id])}</b>`:''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':tbw!=null?'Won tiebreaker':'Leading'}</b>`:'');
+    const tag=res?(w?(res.pay[r.id]==null?'<b>Scoop</b>':`<b>${money(res.pay[r.id])}</b>`):''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':tbw!=null?'Won tiebreaker':'Leading'}</b>`:'');
     return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}</span>${tag}</li>`;
   }).join('')}</ul>`;
 }
@@ -804,7 +807,7 @@ function rRack(){
     const r=st.res;if(!r)return '';
     const net=+r.won[M.me]||0;
     const mine=(r.pairs&&r.pairs[M.me])||[];
-    return `${r.scoop!=null?`<p class="scoop">Scoop!<span>${esc(nm(r.scoop))} won all three boards! That pays ${num(r.mult||st.mult)}× — ${money(3*(r.stake||st.stake)*(r.mult||st.mult),false)} from every other player.</span></p>`:''}
+    return `${r.scoop!=null?`<p class="scoop">Scoop!<span>${esc(nm(r.scoop))} won all three boards! That pays ${num(r.mult||st.mult)}× — ${money(scoopEach(st,r.stake||st.stake,r.mult||st.mult),false)} from every other player.</span></p>`:''}
       <h3>${net>0?'You won '+money(net,false):net<0?'You lost '+money(net,false):'You broke even'}</h3>
       <div class="pairs">${mine.map((p,i)=>`<div class="pair full"><span class="tag">${'ABC'[i]}</span><div class="two">${p.map(c=>card(c)).join('')}</div><small>${r.boards.some(b=>b.win.includes(M.me)&&b.rows.some(x=>x.id===M.me&&x.pair.join()===p.join()))?'Won its board':'Lost its board'}</small></div>`).join('')}</div>
       <p class="note">${st.host===M.me?'Deal the next hand when everyone is ready.':'Waiting for the host to deal the next hand.'}</p>`;
@@ -847,11 +850,11 @@ function rPlayers(){
     const badge=M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':'';
     return `<li><span class="nm">${esc(nm(id))}</span>${badge}<span class="st">${esc(s)}</span><span class="ch ${(st.chips[id]||0)<0?'neg':''}">${money(st.chips[id])}</span>${btn}</li>`;
   }).join('');
-  return `<h3>Players</h3><p class="stk">Stakes: <strong>${money(st.stake,false)}</strong> a board · scoop <strong>${money(3*st.stake*st.mult,false)}</strong> from each player</p><ul class="plist">${li}</ul>`;
+  return `<h3>Players</h3><p class="stk">Stakes: <strong>${money(st.stake,false)}</strong> a board · scoop <strong>${money(scoopEach(st,st.stake,st.mult),false)}</strong> from each player</p><ul class="plist">${li}</ul>`;
 }
 const STAKES=[0.25,0.5,1,2,3,4,5,10,15,20,25,50,100];
 const stakeIdx=v=>{let bi=0;STAKES.forEach((x,i)=>{if(Math.abs(x-v)<Math.abs(STAKES[bi]-v))bi=i});return bi};
-const stakeText=(st,m)=>`Win a board: ${money(st,false)} from each other player. Scoop: ${money(3*st*m,false)} from each other player.`;
+const stakeText=(st,m)=>`Win a board: ${money(st,false)} from each other player. Scoop: ${money(st*m,false)} from each other player (${m}× the bet).`;
 function rHost(){
   const st=M.st,box=$('#hostbox');
   if(isTour(st))return rHostTour();
@@ -1146,7 +1149,7 @@ function onClientMsg(m){
   if(!Array.isArray(st.inHand)||!Array.isArray(st.order))return;
   const old=M.st;
   if(old&&isTour(st)&&old.stake!==st.stake&&st.hand>old.hand)toast(`Level ${(st.level||0)+1}: bets are now ${st.stake} a board.`);
-  else if(old&&!isTour(st)&&(old.stake!==st.stake||old.mult!==st.mult))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(3*st.stake*st.mult,false)} from each player.`);
+  else if(old&&!isTour(st)&&(old.stake!==st.stake||old.mult!==st.mult))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(scoopEach(st,st.stake,st.mult),false)} from each player.`);
   M.st=st;M.me=m.you;
   if(Array.isArray(m.hand)&&m.hand.length===6&&m.hand.every(isCard))M.hand={n:st.hand,cards:m.hand};
   const d=ensureDraft(),mine=m.mine;
@@ -1349,7 +1352,7 @@ function rHostTour(){
 setFmt(FMT);
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-17e';
+const SCOOP_VERSION='2026-12-17f';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
