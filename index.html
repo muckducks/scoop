@@ -133,6 +133,8 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 @keyframes flip{0%{transform:rotateY(90deg) scale(1.08);box-shadow:0 0 0 3px var(--gold)}60%{transform:none;box-shadow:0 0 0 3px var(--gold),0 0 24px var(--gold)}100%{transform:none}}
 .res li.lead{background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
 .res .ld{color:var(--ink);font-size:13px;font-weight:600}
+.b72t{font-style:normal;display:block;width:max-content;margin-top:2px;background:#d9534f;color:#fff;border-radius:6px;padding:0 6px;font-size:11px;font-weight:800}
+.scoop.b72{background:#d9534f;color:#fff}
 .tieo{font-style:normal;color:var(--mute);font-size:12px;display:block}
 .up{font-style:normal;color:var(--gold);font-weight:800;font-size:12px;display:block;width:max-content;animation:pop .7s ease-out}
 @keyframes pop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.25)}100%{transform:none;opacity:1}}
@@ -239,7 +241,8 @@ select{min-width:7em}
       <li><strong>Put one pair on each board</strong>, then lock in. While you're choosing, each board shows the hand your pair would make with its cards so far.</li>
       <li><strong>Everyone's pairs flip face up.</strong> The host taps to deal the 4th shared card (<em>the turn</em>), then the 5th (<em>the river</em>). After each card you can watch every hand on every board change. Each board gets its own turn and river, dealt one board at a time: board 1 runs out completely, then board 2, then board 3. The host can switch to one shared turn and river for all three boards, or have the cards dealt automatically.</li>
       <li><strong>Each board is scored on its own.</strong> Your hand there is the best five cards you can make from your pair plus that board's five shared cards, exactly as in Texas Hold'em. The best hand wins the board, and every other player pays the winner ($5 by default). If players tie for best, that board goes to a <strong>tiebreaker</strong>: after all three boards are dealt, the tied players each get two new cards from a fresh deck, the host deals a new flop, turn and river, and the best hand wins the board. If they tie again, they go again.</li>
-      <li><strong>Scoop!</strong> Win all three boards outright and every other player pays you ten times the bet. At $5 a board, every other player pays you $50 (ten times the $5 bet) instead of $15 for three separate boards. The host can change the stake and the multiplier.</li>
+      <li><strong>Scoop!</strong> Win all three boards outright and every other player pays you ten times the bet. At $5 a board, every other player pays you $50 (ten times the $5 bet) instead of $15 for three separate boards. The host can change the stake and the multiplier, or let the game set the multiplier by the number of players (5× heads-up up to 35× with six).</li>
+      <li><strong>7-2 bonus (optional).</strong> If the host turns it on, winning a board with a 7-2 pair earns an extra payment from every other player, on top of the board.</li>
     </ol>
     <h4>Tournament format</h4>
     <ul>
@@ -250,7 +253,7 @@ select{min-width:7em}
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-17g</p>
+  <p class="ver">Scoop version 2026-12-17h</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -403,9 +406,15 @@ function newHand(st,ids){
 const runOf=(runs,b)=>runs[runs.length===3?b:0];
 const cents=n=>Math.round(n*100)/100;
 /* what each other player pays a scoop: cash game = multiplier x the bet; tournament = multiplier x all three boards */
-const scoopEach=(st,stake,mult)=>isTour(st)?3*stake*mult:stake*mult;
+const scoopEach=(st,stake,mult)=>stake*mult;
+/* auto scoop multiplier: scoops get much rarer with more players (simulated: 1 in 5 hands heads-up, 1 in 51 with six) */
+const AUTOM={2:5,3:10,4:15,5:25,6:35};
+const seatCount=st=>(st.inHand&&st.inHand.length>=2)?st.inHand.length:Math.max(2,Math.min(6,(st.order||[]).filter(id=>!(st.away||{})[id]&&!(st.bench||{})[id]&&!(isTour(st)&&st.tour.entrants&&(id in st.tour.places||!st.tour.entrants.includes(id)))).length));
+const multOf=(st,n)=>st.autoMult?AUTOM[Math.max(2,Math.min(6,n||seatCount(st)))]:st.mult;
+const multText=st=>st.autoMult?`${multOf(st)}× (auto for ${seatCount(st)} players)`:`${num(st.mult)}×`;
+const is72=p=>!!p&&p.length===2&&[p[0][0],p[1][0]].sort().join('')==='27';
 function showdown(st,sec,arr,over){
-  const ids=st.inHand,stake=st.stake,mult=st.mult;
+  const ids=st.inHand,stake=st.stake,mult=multOf(st,st.inHand.length);
   const boards=[0,1,2].map(b=>{
     const bc=[...sec.flops[b],...runOf(sec.runs,b)];
     const rows=ids.map(id=>{const p=arr[id].pairs[arr[id].assign[b]];const v=best([...p,...bc]);return {id,pair:p,v,name:hname(v)}});
@@ -429,9 +438,16 @@ function showdown(st,sec,arr,over){
       Object.entries(bd.pay).forEach(([id,n])=>won[id]+=n);
     });
   }
+  // 7-2 bonus: win a board outright (or on its tiebreaker) with a 7-2 pair and every other player pays extra
+  const b72=[];
+  if(st.b72)boards.forEach((bd,b)=>{
+    if(bd.win.length!==1)return;const id=bd.win[0];
+    if(!is72(arr[id].pairs[arr[id].assign[b]]))return;
+    const x=st.b72*stake;ids.forEach(o=>{if(o!==id){won[o]-=x;won[id]+=x}});bd.bonus72=id;b72.push({id,b,each:x});
+  });
   const chips={...st.chips};
   ids.forEach(id=>{won[id]=cents(won[id]);chips[id]=cents((chips[id]||0)+won[id])});
-  return {boards,won,scoop,chips,stake,mult,pairs:Object.fromEntries(ids.map(id=>[id,arr[id].pairs]))};
+  return {boards,won,scoop,chips,stake,mult,b72,pairs:Object.fromEntries(ids.map(id=>[id,arr[id].pairs]))};
 }
 /* reveal: turn and river one card at a time */
 const stepPos=(sep,k)=>sep?[Math.floor((k-1)/2),(k-1)%2]:[0,k-1];
@@ -744,7 +760,7 @@ function rowsHTML(b){
     const w=lead.includes(r.id),lr=live&&live.rows.find(x=>x.id===r.id),up=lr&&lr.up&&(!complete||(w&&lead.length===1&&!(res&&res.tied)&&tbw==null));
     const e=!res&&live.eq?Math.max(0,Math.min(1,+live.eq[r.id]||0)):null;
     const tag=res?(w?(res.pay[r.id]==null?'<b>Scoop</b>':`<b>${money(res.pay[r.id])}</b>`):''):e!=null?`<b class="pc">${pct(e)}</b>`:(w?`<b class="ld">${lead.length>1?'Tied':tbw!=null?'Won tiebreaker':'Leading'}</b>`:'');
-    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}${e!=null&&live.tieOnly&&live.tieOnly.includes(r.id)?' <em class="tieo">can only tie: needs a tiebreaker</em>':''}</span>${tag}</li>`;
+    return `<li class="${w?(res?'win':'lead'):''} ${e!=null?'eqr':''}" ${e!=null?`style="--eq:${(e*100).toFixed(1)}%"`:''}><span class="nm">${esc(nm(r.id))}</span><span class="mini">${(r.pair||[]).map(c=>card(c)).join('')}</span><span class="hn">${esc(r.name||'')}${up?' <em class="up">takes the lead!</em>':''}${res&&res.bonus72===r.id?' <em class="b72t">7-2 bonus!</em>':''}${e!=null&&live.tieOnly&&live.tieOnly.includes(r.id)?' <em class="tieo">can only tie: needs a tiebreaker</em>':''}</span>${tag}</li>`;
   }).join('')}</ul>`;
 }
 function scoopChances(st){
@@ -810,7 +826,7 @@ function rRack(){
     const r=st.res;if(!r)return '';
     const net=+r.won[M.me]||0;
     const mine=(r.pairs&&r.pairs[M.me])||[];
-    return `${r.scoop!=null?`<p class="scoop">Scoop!<span>${esc(nm(r.scoop))} won all three boards! That pays ${num(r.mult||st.mult)}× — ${money(scoopEach(st,r.stake||st.stake,r.mult||st.mult),false)} from every other player.</span></p>`:''}
+    return `${r.scoop!=null?`<p class="scoop">Scoop!<span>${esc(nm(r.scoop))} won all three boards! That pays ${num(r.mult||st.mult)}× the bet: ${money(scoopEach(st,r.stake||st.stake,r.mult||st.mult),false)} from each other player${st.inHand.length>2?`, ${money(scoopEach(st,r.stake||st.stake,r.mult||st.mult)*(st.inHand.length-1),false)} in total`:''}.</span></p>`:''}${(r.b72||[]).map(x=>`<p class="scoop b72">7-2 bonus!<span>${esc(nm(x.id))} won board ${x.b+1} with 7-2: ${money(x.each,false)} extra from each other player.</span></p>`).join('')}
       <h3>${net>0?'You won '+money(net,false):net<0?'You lost '+money(net,false):'You broke even'}</h3>
       <div class="pairs">${mine.map((p,i)=>`<div class="pair full"><span class="tag">${'ABC'[i]}</span><div class="two">${p.map(c=>card(c)).join('')}</div><small>${r.boards.some(b=>b.win.includes(M.me)&&b.rows.some(x=>x.id===M.me&&x.pair.join()===p.join()))?'Won its board':'Lost its board'}</small></div>`).join('')}</div>
       <p class="note">${st.host===M.me?'Deal the next hand when everyone is ready.':'Waiting for the host to deal the next hand.'}</p>`;
@@ -853,21 +869,22 @@ function rPlayers(){
     const badge=M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':'';
     return `<li><span class="nm">${esc(nm(id))}</span>${badge}<span class="st">${esc(s)}</span><span class="ch ${(st.chips[id]||0)<0?'neg':''}">${money(st.chips[id])}</span>${btn}</li>`;
   }).join('');
-  return `<h3>Players</h3><p class="stk">Stakes: <strong>${money(st.stake,false)}</strong> a board · scoop <strong>${money(scoopEach(st,st.stake,st.mult),false)}</strong> from each player</p><ul class="plist">${li}</ul>`;
+  return `<h3>Players</h3><p class="stk">Stakes: <strong>${money(st.stake,false)}</strong> a board · scoop <strong>${money(scoopEach(st,st.stake,multOf(st)),false)}</strong> from each player${st.autoMult?` (${multOf(st)}× auto)`:''}${st.b72?` · 7-2 bonus on`:''}</p><ul class="plist">${li}</ul>`;
 }
 const STAKES=[0.25,0.5,1,2,3,4,5,10,15,20,25,50,100];
 const stakeIdx=v=>{let bi=0;STAKES.forEach((x,i)=>{if(Math.abs(x-v)<Math.abs(STAKES[bi]-v))bi=i});return bi};
 const stakeText=(st,m)=>`Win a board: ${money(st,false)} from each other player. Scoop: ${money(st*m,false)} from each other player (${m}× the bet).`;
+const b72Select=st=>`<label for="oB72">7-2 bonus<select id="oB72">${[0,2,5,10].map(v=>`<option value="${v}" ${v===(st.b72||0)?'selected':''}>${v?v+'× the bet':'Off'}</option>`).join('')}</select></label>${st.b72?`<p class="note" style="margin:0">Win a board with a 7-2 pair and every other player pays you ${st.b72}× the bet extra.</p>`:''}`;
 function rHost(){
   const st=M.st,box=$('#hostbox');
   if(isTour(st))return rHostTour();
   if(st.host!==M.me){
     box.dataset.sig='';
-    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${num(st.mult)}×, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the host'}.</p></div>`;
+    box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${multText(st)}${st.b72?`, 7-2 bonus ${st.b72}× the bet`:''}, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the host'}.</p></div>`;
     return;
   }
   const canDeal=st.phase==='lobby'||st.phase==='show';
-  const sig=[st.phase,st.stake,st.mult,st.sep,st.auto,canDeal].join();
+  const sig=[st.phase,st.stake,st.mult,st.autoMult,seatCount(st),st.b72,st.sep,st.auto,canDeal].join();
   if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
   box.dataset.sig=sig;
   box.innerHTML=`<div class="opts">
@@ -877,9 +894,12 @@ function rHost(){
       <label for="oStake" class="sl"><span>Stakes</span><strong id="stakeLbl">${money(st.stake,false)} a board</strong></label>
       <input type="range" id="oStake" min="0" max="${STAKES.length-1}" step="1" value="${stakeIdx(st.stake)}" aria-valuetext="${money(st.stake,false)} a board">
       <div class="ticks"><span>${money(STAKES[0],false)}</span><span>${money(STAKES[STAKES.length-1],false)}</span></div>
-      <label for="oMult" class="sl"><span>Scoop multiplier</span><strong id="multLbl">${num(st.mult)}×</strong></label>
-      <input type="range" id="oMult" min="1" max="20" step="1" value="${Math.min(20,st.mult)}" aria-valuetext="${num(st.mult)} times">
-      <p class="note" id="stakeNote" style="margin:0">${stakeText(st.stake,st.mult)}</p>
+      <label for="oMult" class="sl"><span>Scoop multiplier</span><strong id="multLbl">${multText(st)}</strong></label>
+      <input type="range" id="oMult" min="1" max="20" step="1" value="${Math.min(20,st.mult)}" aria-valuetext="${num(st.mult)} times" ${st.autoMult?'disabled':''}>
+      <label for="oAutoMult">Set the multiplier by number of players<input type="checkbox" id="oAutoMult" ${st.autoMult?'checked':''}></label>
+      <p class="note" id="stakeNote" style="margin:0">${stakeText(st.stake,multOf(st))}</p>
+      ${st.autoMult?'<p class="note" style="margin:0">Auto: 2 players 5×, 3 players 10×, 4 players 15×, 5 players 25×, 6 players 35×. Scoops get much rarer as more people play.</p>':''}
+      ${b72Select(st)}
       <p class="note" style="margin:0">You can change these at any time. They apply to the hand being played and every hand after it.</p>
     </div>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
@@ -973,13 +993,15 @@ document.addEventListener('change',e=>{
   const st=M.st;if(!st||st.host!==M.me)return;
   const n=(v,lo,hi,def)=>{v=Math.round(+v);return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):def};
   if(e.target.id==='oStake'){const v=STAKES[n(e.target.value,0,STAKES.length-1,6)];if(v!==st.stake)setState({...st,stake:v})}
+  if(e.target.id==='oAutoMult')setState({...st,autoMult:e.target.checked});
+  if(e.target.id==='oB72')setState({...st,b72:n(e.target.value,0,10,0)});
   if(e.target.id==='oMult'){const v=n(e.target.value,1,20,10);if(v!==st.mult)setState({...st,mult:v})}
   if(e.target.id==='oSep')setState({...st,sep:e.target.checked});
   if(isTour(st)&&!st.tour.entrants){
     if(e.target.id==='oBuy')setState({...st,tour:{...st.tour,buyin:n(e.target.value,0,1000,20)}});
     if(e.target.id==='oSpeed'&&SPEEDS[e.target.value])setState({...st,tour:{...st.tour,speed:e.target.value}});
     if(e.target.id==='oPer')setState({...st,tour:{...st.tour,per:n(e.target.value,1,20,5)}});
-    if(e.target.id==='oTMult')setState({...st,mult:n(e.target.value,1,20,10)});
+    if(e.target.id==='oTMult')setState(e.target.value==='auto'?{...st,autoMult:true}:{...st,autoMult:false,mult:n(e.target.value,1,20,10)});
   }
   if(e.target.id==='oAuto')setState({...st,auto:e.target.checked});
 });
@@ -1152,7 +1174,7 @@ function onClientMsg(m){
   if(!Array.isArray(st.inHand)||!Array.isArray(st.order))return;
   const old=M.st;
   if(old&&isTour(st)&&old.stake!==st.stake&&st.hand>old.hand)toast(`Level ${(st.level||0)+1}: bets are now ${st.stake} a board.`);
-  else if(old&&!isTour(st)&&(old.stake!==st.stake||old.mult!==st.mult))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(scoopEach(st,st.stake,st.mult),false)} from each player.`);
+  else if(old&&!isTour(st)&&(old.stake!==st.stake||old.mult!==st.mult||old.autoMult!==st.autoMult||old.b72!==st.b72))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(scoopEach(st,st.stake,multOf(st)),false)} from each player${st.b72?`, 7-2 bonus ${st.b72}× the bet`:''}.`);
   M.st=st;M.me=m.you;
   if(Array.isArray(m.hand)&&m.hand.length===6&&m.hand.every(isCard))M.hand={n:st.hand,cards:m.hand};
   const d=ensureDraft(),mine=m.mine;
@@ -1274,7 +1296,7 @@ function renderTourBar(st){
   if(!t.entrants){lv=`<strong>Tournament</strong> · starts at <strong>${LEVELS[0]}</strong> a board · everyone gets <strong>${(T_BETS*LEVELS[0]).toLocaleString()}</strong> chips`}
   else{
     const L=st.level||0,inLvl=(st.hand-t.start-1)%t.per,rem=t.per-inLvl-1;
-    lv=`<strong>Level ${L+1}</strong> · <strong>${st.stake}</strong> a board · scoop <strong>${(3*st.stake*st.mult).toLocaleString()}</strong> from each player`;
+    lv=`<strong>Level ${L+1}</strong> · <strong>${st.stake}</strong> a board · scoop <strong>${(st.stake*multOf(st)).toLocaleString()}</strong> from each player`;
     if(!t.done)next=rem>0?` · ${rem} more hand${rem>1?'s':''} at this level`:L<ladder(t).length-1?` · bets go up to ${ladder(t)[L+1].toLocaleString()} next hand`:'';
   }
   const pool=n?`<span class="pz">Prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · ${payText(n,t.buyin)}`:''}</span>`:'';
@@ -1335,16 +1357,16 @@ function rHostTour(){
   const st=M.st,t=st.tour,box=$('#hostbox'),started=!!t.entrants;
   const ready=M.mode==='net'?st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).length:st.order.length;
   const n=started?t.entrants.length:Math.max(2,Math.min(6,ready));
-  const info=`Buy-in <strong>${usd(t.buyin)}</strong> · ${started?'':'with '+n+' players, '}prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · pays ${payText(n,t.buyin)}`:''}. ${(SPEEDS[t.speed]||SPEEDS.std).name} structure (${(SPEEDS[t.speed]||SPEEDS.std).note}): bets go up every ${t.per} hand${t.per>1?'s':''}: ${ladder(t).slice(0,7).join(', ')}… Bets reach 100 a board around hand ${reach100(t)}. Scoop pays ${st.mult}×.`;
+  const info=`Buy-in <strong>${usd(t.buyin)}</strong> · ${started?'':'with '+n+' players, '}prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · pays ${payText(n,t.buyin)}`:''}. ${(SPEEDS[t.speed]||SPEEDS.std).name} structure (${(SPEEDS[t.speed]||SPEEDS.std).note}): bets go up every ${t.per} hand${t.per>1?'s':''}: ${ladder(t).slice(0,7).join(', ')}… Bets reach 100 a board around hand ${reach100(t)}. Scoop pays ${multText(st)} the bet from each player${st.b72?`; 7-2 bonus ${st.b72}× the bet`:''}.`;
   if(st.host!==M.me){box.dataset.sig='';box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting this tournament. ${info}</p></div>`;return}
   const canDeal=(st.phase==='lobby'||st.phase==='show')&&!t.done;
-  const sig=['T',st.phase,t.buyin,t.per,t.speed,st.mult,st.sep,st.auto,canDeal,started,t.done,n].join();
+  const sig=['T',st.phase,t.buyin,t.per,t.speed,st.mult,st.autoMult,st.b72,st.sep,st.auto,canDeal,started,t.done,n].join();
   if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
   box.dataset.sig=sig;
   const opt=(id,label,vals,cur,fmt)=>`<label for="${id}">${label}<select id="${id}">${vals.map(v=>`<option value="${v}" ${v===cur?'selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
   box.innerHTML=`<div class="opts">
     <div class="row">${t.done?'<button class="btn go" data-act="newTour">Start a new tournament</button>':`<button class="btn go" data-act="deal" ${canDeal?'':'disabled'}>${started?'Deal next hand':'Start the tournament'}</button>${!canDeal&&st.phase!=='lobby'?'<button class="btn sm" data-act="cancel">Cancel hand</button>':''}`}</div>
-    ${started?'':opt('oBuy','Buy-in per player',[0,5,10,20,25,50,100],t.buyin,v=>v?usd(v):'Free (just for fun)')+opt('oSpeed','Bet structure',Object.keys(SPEEDS),t.speed||'std',k=>SPEEDS[k].name)+opt('oPer','Bets go up every',[3,5,8,10],t.per,v=>v+' hands')+opt('oTMult','Scoop multiplier',[5,10,15,20],st.mult,v=>v+'×')}
+    ${started?'':opt('oBuy','Buy-in per player',[0,5,10,20,25,50,100],t.buyin,v=>v?usd(v):'Free (just for fun)')+opt('oSpeed','Bet structure',Object.keys(SPEEDS),t.speed||'std',k=>SPEEDS[k].name)+opt('oPer','Bets go up every',[3,5,8,10],t.per,v=>v+' hands')+opt('oTMult','Scoop multiplier',[5,10,15,20,'auto'],st.autoMult?'auto':st.mult,v=>v==='auto'?'Auto (by players)':v+'×')+b72Select(st)}
     <p class="note" style="margin:0">${info}</p>
     <p class="note" style="margin:0">Everyone starts with ${(T_BETS*LEVELS[0]).toLocaleString()} chips: ${T_BETS} bets at the first level.</p>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
@@ -1355,7 +1377,7 @@ function rHostTour(){
 setFmt(FMT);
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-17g';
+const SCOOP_VERSION='2026-12-17h';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
