@@ -156,6 +156,17 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 .stakebox input[type=range]{width:100%;accent-color:var(--gold);min-height:36px;padding:0;border:0;background:none}
 .ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:-6px}
 .stk{margin:-4px 0 10px;font-size:14px;color:var(--mute)}.stk strong{color:var(--ink)}
+.fmtbox{margin:0 0 14px}
+.fmt{display:inline-flex;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px}
+.seg{min-height:40px;padding:0 18px;border-radius:999px;border:0;background:none;color:var(--ink);font-weight:600}
+.seg.on{background:var(--gold);color:#1c1606}
+#fmtNote{margin:8px 0 0;max-width:34em}
+.tourbar{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between;margin-top:18px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.25);border:1px solid var(--gold);font-size:15px}
+.tourbar strong{color:var(--gold)}
+.champ .stand{padding-left:22px;display:grid;gap:4px;max-width:420px}
+.champ .stand li span{font-weight:600}.champ .stand li b{float:right;color:var(--gold)}
+.rules h4{margin:16px 0 4px}.rules ul{padding-left:20px;max-width:70ch}
+select{min-width:7em}
 .rules{margin:8px 0 40px;background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
 .rules summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .rules ol{padding-left:20px;max-width:70ch}
@@ -176,6 +187,10 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
       <h2>Win all three boards. Take the lot.</h2>
       <p>A three-board twist on Texas Hold'em poker. You get six cards and split them into three pairs. Shared cards are dealt onto three boards, and you choose which pair plays on each. The best poker hand wins each board, and every other player pays the winner. Win all three boards and you scoop: the payout is ten times bigger.</p>
       <p class="newbie">Never played poker? <button class="linkbtn" data-act="learn">Start with the five-minute crash course</button>.</p>
+      <div class="fmtbox">
+        <div class="fmt" role="group" aria-label="Game type"><button class="seg" data-act="fmt" data-f="cash">Cash game</button><button class="seg" data-act="fmt" data-f="tour">Tournament</button></div>
+        <p class="note" id="fmtNote"></p>
+      </div>
       <div class="choices">
         <div class="choice">
           <h3>Play online</h3>
@@ -200,6 +215,7 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
   </section>
 
   <section id="game" class="game" hidden>
+    <div id="tourbar" class="tourbar" hidden></div>
     <div class="boards" id="boards"></div>
     <div class="lower">
       <div class="panel" id="rack"></div>
@@ -219,8 +235,16 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
       <li><strong>Each board is scored on its own.</strong> Your hand there is the best five cards you can make from your pair plus that board's five shared cards, exactly as in Texas Hold'em. The best hand wins the board, and every other player pays the winner ($5 by default). If players tie for best, that board goes to a <strong>tiebreaker</strong>: after all three boards are dealt, the tied players each get two new cards from a fresh deck, the host deals a new flop, turn and river, and the best hand wins the board. If they tie again, they go again.</li>
       <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
     </ol>
+    <h4>Tournament format</h4>
+    <ul>
+      <li>Pick <strong>Tournament</strong> on the main screen instead of Cash game. Everything above works the same way.</li>
+      <li>Everyone starts with <strong>100 bets</strong>: 1,000 chips, with the first level at 10 chips a board.</li>
+      <li>The bet per board goes up every few hands (the host chooses how many): 10, 15, 20, 30, 40, 50, 75, 100 and on up. The scoop multiplier stays the same.</li>
+      <li>If you lose more chips than you have, you pay what you've got and you're out. Players who go out on the same hand are placed by who had more chips at the start of it.</li>
+      <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
+    </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-17b</p>
+  <p class="ver">Scoop version 2026-12-17c</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -507,7 +531,8 @@ const tiedBoards=st=>[0,1,2].filter(b=>st.live.boards[b].lead.length>1&&!(st.tbD
 function finishHand(st){
   const over={};Object.entries(st.tbDone||{}).forEach(([b,d])=>over[b]=d.win);
   const res=showdown(st,M.sec,M.arr,over);
-  return {...st,phase:'show',tb:null,res,chips:res.chips};
+  const ns={...st,phase:'show',tb:null,res,chips:res.chips};
+  return isTour(st)?settleTour(st,ns):ns;
 }
 function startTiebreak(st,b,round,players,log){
   const d=[];for(const r of R)for(const x of 'shdc')d.push(r+x);
@@ -568,7 +593,7 @@ function scheduleAuto(){
   const key=autoSig(st);if(autoKey===key)return;autoKey=key;
   setTimeout(()=>{const s2=M.st;if(s2&&s2.auto&&autoSig(s2)===key)(s2.phase==='tiebreak'?hostTb:hostReveal)()},st.phase==='tiebreak'&&st.tb.step===3?3500:st.step?2600:1800);
 }
-const money=(n,sign=true)=>{n=cents(+n||0);const a=Math.abs(n),t='$'+(a%1?a.toFixed(2):a);return sign?(n<0?'−':n>0?'+':'')+t:t};
+const money=(n,sign=true)=>{if(typeof M!=='undefined'&&isTour(M.st)){n=Math.round(+n||0);const t=Math.abs(n).toLocaleString();return sign?(n<0?'−':n>0?'+':'')+t:t}n=cents(+n||0);const a=Math.abs(n),t='$'+(a%1?a.toFixed(2):a);return sign?(n<0?'−':n>0?'+':'')+t:t};
 function validArr(hand,a){
   try{
     const flat=a.pairs.flat();
@@ -635,14 +660,15 @@ function render(){
     $('#status').textContent=msg?msg[0]+'.':'Connecting to game '+M.code+'…';
     $('#boards').innerHTML='';
     $('#rack').innerHTML=msg?`<h3>${msg[0]}</h3>${msg[1]}`:`<h3>Connecting…</h3><p>Finding the host’s game. This usually takes a few seconds.</p>`;
-    $('#players').innerHTML='';$('#hostbox').innerHTML='';return;
+    $('#players').innerHTML='';$('#hostbox').innerHTML='';$('#tourbar').hidden=true;return;
   }
   ensureDraft();
   $('#game').classList.toggle('ph-set',st.phase==='set');
   $('#game').classList.toggle('ph-reveal',st.phase==='reveal');
   $('#status').textContent=statusText();
   $('#boards').innerHTML=rBoards();
-  $('#rack').innerHTML=rRack();
+  $('#rack').innerHTML=isTour(st)?tourRack(st):rRack();
+  renderTourBar(st);
   $('#players').innerHTML=rPlayers();
   rHost();
   scheduleAuto();
@@ -666,6 +692,8 @@ function statusText(){
   if(st.phase==='assign'){const n=waitingOn('asg');return `Hand ${st.hand}: put one pair on each flop. Waiting on ${n} player${n===1?'':'s'}.`}
   if(st.phase==='reveal'){const sw=scoopWatch(st);return `Hand ${st.hand}: ${st.auto?'dealing':M.mode==='practice'||dealerOf(st)===M.me?'you deal':nm(dealerOf(st))+' deals'} the ${nextLabel(st)}.`+(sw?` Scoop alert: ${nm(sw)} leads every board!`:'')}
   if(st.phase==='tiebreak'&&st.tb){const tb=st.tb;return `Hand ${st.hand}: tiebreaker for board ${tb.b+1}${tb.round>1?' (round '+tb.round+')':''}.`+(tb.step<3?` ${st.auto?'Dealing':M.isHost?'You deal':nm(st.host)+' deals'} the ${['flop','turn','river'][tb.step]}.`:tb.win.length>1?' Tied again!':` ${nm(tb.win[0])} wins the board.`)}
+  if(st.phase==='show'&&isTour(st)&&st.tour.done){const w=Object.keys(st.tour.places).find(id=>st.tour.places[id]===1);return `${nm(w)==='You'?'You win':nm(w)+' wins'} the tournament!`}
+  if(st.phase==='lobby'&&isTour(st)&&st.tour.done)return 'Tournament over. The host can start a new one.';
   if(st.phase==='show'){const r=st.res;return r&&r.scoop!=null?`Hand ${st.hand}: ${nm(r.scoop)} scooped!`:`Hand ${st.hand} complete.`}
   return '';
 }
@@ -798,6 +826,7 @@ function rRack(){
   return '';
 }
 function rPlayers(){
+  if(isTour(M.st))return rPlayersTour();
   const st=M.st,isHost=st.host===M.me&&M.mode==='net';
   const ids=st.order||[];
   const li=ids.map(id=>{
@@ -820,6 +849,7 @@ const stakeIdx=v=>{let bi=0;STAKES.forEach((x,i)=>{if(Math.abs(x-v)<Math.abs(STA
 const stakeText=(st,m)=>`Win a board: ${money(st,false)} from each other player. Scoop: ${money(3*st*m,false)} from each other player.`;
 function rHost(){
   const st=M.st,box=$('#hostbox');
+  if(isTour(st))return rHostTour();
   if(st.host!==M.me){
     box.dataset.sig='';
     box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting. ${money(st.stake,false)} a board, scoops pay ${num(st.mult)}×, ${st.sep?'separate':'shared'} turn and river, ${st.auto?'dealt automatically':'dealt by the host'}.</p></div>`;
@@ -861,6 +891,8 @@ document.addEventListener('click',async e=>{
     if(M.mode==='net'&&M.isHost&&M.st&&(M.st.phase==='set'||M.st.phase==='assign'||M.st.phase==='reveal')&&!confirmBtn(el,'Ends this hand. Tap again'))return;
     const q=new URLSearchParams(location.search);q.set('v',Date.now());location.replace(location.pathname+'?'+q);return;
   }
+  if(a==='fmt'){setFmt(el.dataset.f);return}
+  if(a==='newTour'){if(!confirmBtn(el,'Tap again to start over'))return;return newTour()}
   if(a==='practice')return startPractice(+$('#nbots').value);
   if(a==='host'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}lsSet('scoop.name',n);return hostGame(n)}
   if(a==='join'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}return joinGame($('#pcode').value,n)}
@@ -932,6 +964,11 @@ document.addEventListener('change',e=>{
   if(e.target.id==='oStake'){const v=STAKES[n(e.target.value,0,STAKES.length-1,6)];if(v!==st.stake)setState({...st,stake:v})}
   if(e.target.id==='oMult'){const v=n(e.target.value,1,20,10);if(v!==st.mult)setState({...st,mult:v})}
   if(e.target.id==='oSep')setState({...st,sep:e.target.checked});
+  if(isTour(st)&&!st.tour.entrants){
+    if(e.target.id==='oBuy')setState({...st,tour:{...st.tour,buyin:n(e.target.value,0,1000,20)}});
+    if(e.target.id==='oPer')setState({...st,tour:{...st.tour,per:n(e.target.value,1,20,5)}});
+    if(e.target.id==='oTMult')setState({...st,mult:n(e.target.value,1,20,10)});
+  }
   if(e.target.id==='oAuto')setState({...st,auto:e.target.checked});
 });
 function setState(st){M.st=st;if(M.mode==='net')commit();else render()}
@@ -948,12 +985,19 @@ function startPractice(nb){
   M.mode='practice';M.me='you';M.draft=null;M.isHost=true;
   const ids=['you'],names={you:'You'};for(let i=0;i<nb;i++){ids.push('b'+i);names['b'+i]=BOTS[i]}
   M.st={hand:0,phase:'lobby',host:'you',stake:5,mult:10,sep:true,v:2,chips:{},order:ids,inHand:[],names,locks:{},away:{},bench:{}};
+  if(FMT==='tour'){M.st=newTourState(M.st);render();return}
   pDeal();
 }
 function pDeal(){
-  const {sec,st}=newHand(M.st,M.st.order);
+  let base=M.st,ids=M.st.order;
+  if(isTour(base)){if(base.tour.done)return;ids=tourIds(base,ids);if(ids.length<2)return;base=tourDeal(base,ids);levelToast(M.st,base)}
+  const {sec,st}=newHand(base,ids);
   M.sec=sec;M.st=st;M.loc={};M.hand={n:st.hand,cards:sec.hands.you};
   M.bot={};st.inHand.forEach(id=>{if(id!=='you')M.bot[id]={pairs:botPairs(sec.hands[id])}});
+  if(!st.inHand.includes('you')){ // knocked out of a practice tournament: the computer players play on while you watch
+    M.arr={};Object.entries(M.bot).forEach(([id,b])=>{b.assign=botAssign(b.pairs,sec.flops);M.arr[id]=b});
+    setTimeout(()=>{M.st={...M.st,phase:'assign',flops:sec.flops};enterReveal();render()},600);
+  }
   render();
 }
 function pLockSet(){
@@ -975,7 +1019,8 @@ function makeCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';let s='';for(let i=0;i<5;
 function hostGame(name){
   leaveNet();
   M.mode='net';M.isHost=true;M.me=myTok;M.arr={};M.sec=null;M.hand=null;M.draft=null;
-  startHostPeer(makeCode(),{hand:0,phase:'lobby',host:myTok,stake:5,mult:10,sep:true,v:2,chips:{[myTok]:0},order:[myTok],inHand:[],names:{[myTok]:name},locks:{},away:{},bench:{}});
+  const base={hand:0,phase:'lobby',host:myTok,stake:5,mult:10,sep:true,v:2,chips:{[myTok]:0},order:[myTok],inHand:[],names:{[myTok]:name},locks:{},away:{},bench:{}};
+  startHostPeer(makeCode(),FMT==='tour'?newTourState(base):base);
 }
 function resumeHost(){
   const s=lsGet('scoop.host');if(!s)return;
@@ -1035,13 +1080,19 @@ function advance(){
   }
 }
 function netDeal(){
-  const st=M.st;
-  const ids=st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).slice(0,6);
+  let st=M.st;
+  let ids=st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).slice(0,6);
+  if(isTour(st)){
+    if(st.tour.done)return toast('This tournament is over. Start a new one.');
+    ids=tourIds(st,st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]));
+    if(ids.length<2)return toast(st.tour.entrants?'At least two players with chips need to be here to deal.':'Wait for at least one other player to join.');
+    st=tourDeal(st,ids);levelToast(M.st,st);
+  }
   if(ids.length<2)return toast('Wait for at least one other player to join.');
   const r=newHand(st,ids);
   M.sec=r.sec;M.arr={};M.st={...r.st,locks:{}};M.hand={n:r.st.hand,cards:r.sec.hands[M.me]};
   commit();
-  if(st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).length>6)toast('A hand holds six players. The rest sit this one out.');
+  if(!isTour(st)&&st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).length>6)toast('A hand holds six players. The rest sit this one out.');
 }
 function viewFor(id){
   const st=M.st,inh=st.inHand.includes(id)&&M.sec&&st.phase!=='lobby';
@@ -1088,7 +1139,8 @@ function onClientMsg(m){
   const st={order:[],inHand:[],chips:{},names:{},locks:{},away:{},bench:{},stake:5,mult:10,...m.st};
   if(!Array.isArray(st.inHand)||!Array.isArray(st.order))return;
   const old=M.st;
-  if(old&&(old.stake!==st.stake||old.mult!==st.mult))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(3*st.stake*st.mult,false)} from each player.`);
+  if(old&&isTour(st)&&old.stake!==st.stake&&st.hand>old.hand)toast(`Level ${(st.level||0)+1}: bets are now ${st.stake} a board.`);
+  else if(old&&!isTour(st)&&(old.stake!==st.stake||old.mult!==st.mult))toast(`Stakes changed: ${money(st.stake,false)} a board, scoop ${money(3*st.stake*st.mult,false)} from each player.`);
   M.st=st;M.me=m.you;
   if(Array.isArray(m.hand)&&m.hand.length===6&&m.hand.every(isCard))M.hand={n:st.hand,cards:m.hand};
   const d=ensureDraft(),mine=m.mine;
@@ -1125,8 +1177,147 @@ function leaveNet(){
 }
 
 if(QS.has('debug'))window.__scoop={M,startTiebreak,hostTb,push};
+/* ---------- tournament ---------- */
+const LEVELS=[10,15,20,30,40,50,75,100,150,200,300,400,500,750,1000,1500,2000,3000,5000,7500,10000];
+const T_BETS=100;
+function isTour(st){return !!(st&&st.fmt==='tour'&&st.tour)}
+const usd=n=>{n=Math.round((+n||0)*100)/100;return '$'+(n%1?n.toFixed(2):String(n))};
+const ord=n=>{const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])};
+const payPct=n=>n<=3?[100]:n<=5?[70,30]:[65,35];
+function prizeList(n,buyin){
+  const pool=n*buyin,pc=payPct(Math.max(2,n)),a=pc.map(x=>Math.floor(pool*x)/100);
+  a[0]=Math.round((a[0]+pool-a.reduce((x,y)=>x+y,0))*100)/100;return a;
+}
+const payText=(n,buyin)=>buyin?prizeList(n,buyin).map((v,i)=>`${ord(i+1)} ${usd(v)}`).join(', '):'no money, just bragging rights';
+let FMT=lsGet('scoop.fmt')==='tour'?'tour':'cash';
+function setFmt(f){
+  FMT=f==='tour'?'tour':'cash';lsSet('scoop.fmt',FMT);
+  document.querySelectorAll('.seg[data-act=fmt]').forEach(b=>{const on=b.dataset.f===FMT;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+  $('#fmtNote').textContent=FMT==='tour'?'Tournament: everyone starts with 100 bets, the bets go up every few hands, players get knocked out, and the top finishers share the prize pool.':'Cash game: play for a set amount per board, as many hands as you like. The host can change the stakes at any time.';
+}
+function newTourState(base){return {...base,fmt:'tour',stake:LEVELS[0],mult:10,level:0,tour:{buyin:20,per:5,entrants:null,start:0,places:{},done:false}}}
+function tourLevelFor(t,hand){return Math.min(LEVELS.length-1,Math.max(0,Math.floor((hand-t.start-1)/t.per)))}
+function tourIds(st,cands){
+  const t=st.tour;
+  if(!t.entrants)return cands.slice(0,6);
+  return cands.filter(id=>t.entrants.includes(id)&&!(id in t.places)&&(st.chips[id]||0)>0);
+}
+function tourDeal(st,ids){
+  let t=st.tour,chips={...st.chips};
+  if(!t.entrants){t={...t,entrants:ids.slice(),start:st.hand,places:{},done:false};chips={};ids.forEach(id=>chips[id]=T_BETS*LEVELS[0])}
+  const lvl=tourLevelFor(t,st.hand+1);
+  return {...st,tour:t,chips,stake:LEVELS[lvl],level:lvl};
+}
+function levelToast(old,ns){if(old.tour&&old.tour.entrants&&ns.stake!==old.stake)toast(`Level ${ns.level+1}: bets are now ${ns.stake} a board.`)}
+function newTour(){
+  const st=M.st;M.arr={};M.sec=null;
+  setState({...st,phase:'lobby',inHand:[],locks:{},flops:null,runs:null,res:null,live:null,step:0,tb:null,tbDone:null,stake:LEVELS[0],level:0,chips:{},tour:{...st.tour,entrants:null,places:{},done:false}});
+}
+/* chips can't go below zero: losers pay what they have, winners share what was paid in proportion to what they won */
+function settleTour(st,ns){
+  const res={...ns.res},ids=st.inHand,start=st.chips,net=res.won,won={};
+  let pot=0,capped=false;
+  ids.forEach(id=>{won[id]=0;if(net[id]<0){const p=Math.min(-net[id],start[id]||0);if(p<-net[id])capped=true;won[id]=-p;pot+=p}});
+  const pos=ids.filter(id=>net[id]>0),tot=pos.reduce((a,id)=>a+net[id],0);
+  let given=0;pos.forEach(id=>{won[id]=Math.floor(pot*net[id]/tot);given+=won[id]});
+  [...pos].sort((a,b)=>net[b]-net[a]).forEach(id=>{if(given<pot){won[id]++;given++}});
+  const chips={...start};ids.forEach(id=>chips[id]=(start[id]||0)+won[id]);
+  const t={...st.tour,places:{...st.tour.places}};
+  const aliveBefore=t.entrants.filter(id=>!(id in t.places)).length;
+  const bust=ids.filter(id=>chips[id]<=0).sort((a,b)=>(start[a]||0)-(start[b]||0));
+  let place=aliveBefore;const busted=[];
+  bust.forEach(id=>{t.places[id]=place;busted.push({id,place});place--});
+  const left=t.entrants.filter(id=>!(id in t.places));
+  if(left.length===1){t.places[left[0]]=1;t.done=true}
+  Object.assign(res,{won,capped,busted,chips});
+  return {...ns,res,chips,tour:t};
+}
+function renderTourBar(st){
+  const el=$('#tourbar');
+  if(!isTour(st)){el.hidden=true;return}
+  const t=st.tour,n=t.entrants?t.entrants.length:null;
+  let lv,next='';
+  if(!t.entrants){lv=`<strong>Tournament</strong> · starts at <strong>${LEVELS[0]}</strong> a board · everyone gets <strong>${(T_BETS*LEVELS[0]).toLocaleString()}</strong> chips`}
+  else{
+    const L=st.level||0,inLvl=(st.hand-t.start-1)%t.per,rem=t.per-inLvl-1;
+    lv=`<strong>Level ${L+1}</strong> · <strong>${st.stake}</strong> a board · scoop <strong>${(3*st.stake*st.mult).toLocaleString()}</strong> from each player`;
+    if(!t.done)next=rem>0?` · ${rem} more hand${rem>1?'s':''} at this level`:L<LEVELS.length-1?` · bets go up to ${LEVELS[L+1]} next hand`:'';
+  }
+  const pool=n?`<span class="pz">Prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · ${payText(n,t.buyin)}`:''}</span>`:'';
+  el.innerHTML=`<span>${lv}${next}</span>${pool}`;el.hidden=false;
+}
+function tourRack(st){
+  const t=st.tour,r=st.res;let top='';
+  if(st.phase==='show'&&r){
+    (r.busted||[]).forEach(b=>{const pz=t.buyin&&prizeList(t.entrants.length,t.buyin)[b.place-1];top+=`<p class="alert">${b.id===M.me?'You are':esc(nm(b.id))+' is'} out in ${ord(b.place)} place${pz?` and ${b.id===M.me?'win':'wins'} ${usd(pz)}`:''}.</p>`});
+    if(r.capped)top+=`<p class="note">Someone didn't have enough chips to pay in full, so the winners shared what they had.</p>`;
+  }
+  if(t.done){
+    const order=Object.keys(t.places).sort((a,b)=>t.places[a]-t.places[b]);
+    const pz=t.buyin?prizeList(t.entrants.length,t.buyin):[];
+    const w=order[0];
+    return top+`<div class="champ"><p class="scoop">${w===M.me?'You win':esc(nm(w))+' wins'} the tournament!<span>${pz[0]?`Takes ${usd(pz[0])} from the ${usd(t.entrants.length*t.buyin)} prize pool.`:'Champion of the table.'}</span></p>
+      <h3>Final standings</h3><ol class="stand">${order.map(id=>`<li><span>${esc(nm(id))}</span><b>${pz[t.places[id]-1]?usd(pz[t.places[id]-1]):''}</b></li>`).join('')}</ol>
+      <p class="note">${st.host===M.me?'Start a new tournament from the panel when you’re ready, or go back to the menu for a cash game.':'The host can start a new tournament.'}</p></div>`;
+  }
+  if(t.entrants&&t.places[M.me]&&!inMe()&&st.phase!=='reveal'&&st.phase!=='tiebreak'){
+    const pz=t.buyin&&prizeList(t.entrants.length,t.buyin)[t.places[M.me]-1];
+    return top+`<h3>You finished ${ord(t.places[M.me])}${pz?` and win ${usd(pz)}`:''}</h3><p>You're out of chips, but you can watch the rest of the tournament from here.</p>`;
+  }
+  if(t.entrants&&!t.entrants.includes(M.me)&&st.phase!=='reveal'&&st.phase!=='tiebreak')return top+`<h3>Watching</h3><p>This tournament started before you joined. You can watch, and you'll be able to play in the next one.</p>`;
+  return top+rRack();
+}
+function rPlayersTour(){
+  const st=M.st,t=st.tour,isHost=st.host===M.me&&M.mode==='net';
+  const entr=t.entrants||(st.order||[]).filter(id=>M.mode!=='net'||id===M.me||!st.away[id]);
+  const alive=entr.filter(id=>!(id in t.places)).sort((a,b)=>t.entrants?(st.chips[b]||0)-(st.chips[a]||0):0);
+  const out=entr.filter(id=>id in t.places&&!(t.done&&t.places[id]===1)).sort((a,b)=>t.places[a]-t.places[b]);
+  const champ=t.done?entr.filter(id=>t.places[id]===1):[];
+  const watch=t.entrants?(st.order||[]).filter(id=>!entr.includes(id)):[];
+  const pz=t.entrants&&t.buyin?prizeList(t.entrants.length,t.buyin):[];
+  const status=id=>{
+    const inh=st.inHand.includes(id),away=st.away&&st.away[id],bench=st.bench&&st.bench[id];
+    let s=away?'Disconnected':bench?'Sitting out':inh?'':t.entrants?'Waiting':'Ready';
+    if(inh&&!away&&st.phase==='set')s=lockedOf(id,'set')?'Pairs locked':'Making pairs…';
+    if(inh&&!away&&st.phase==='assign')s=lockedOf(id,'asg')?'Boards locked':'Choosing boards…';
+    if(inh&&st.phase==='reveal'&&st.live){const n=st.live.boards.filter(b=>b.lead.includes(id)).length;s=n?`Leading ${n} board${n>1?'s':''}`:'Behind'}
+    if(inh&&st.phase==='tiebreak'&&st.tb)s=st.tb.players.includes(id)?'In the tiebreaker':'Watching tiebreaker';
+    if(inh&&st.phase==='show'&&st.res){const n=+st.res.won[id]||0;s=n>0?'Won '+n.toLocaleString():n<0?'Lost '+(-n).toLocaleString():'Even'}
+    return s;
+  };
+  const row=(id,s,ch,btn='')=>`<li><span class="nm">${esc(nm(id))}</span>${M.mode==='net'&&id===st.host?'<span class="badge">Host · deals</span>':''}<span class="st">${esc(s)}</span><span class="ch">${ch}</span>${btn}</li>`;
+  const benchBtn=id=>isHost&&id!==M.me?(st.bench&&st.bench[id]?`<button class="btn sm" data-act="unbench" data-id="${esc(id)}">Deal in</button>`:`<button class="btn sm" data-act="bench" data-id="${esc(id)}">Sit out</button>`):'';
+  const li=[...champ.map(id=>row(id,'Champion'+(pz[0]?' · wins '+usd(pz[0]):''),(st.chips[id]||0).toLocaleString())),
+    ...alive.map(id=>row(id,status(id),t.entrants?(st.chips[id]||0).toLocaleString():(T_BETS*LEVELS[0]).toLocaleString(),benchBtn(id))),
+    ...out.map(id=>row(id,`Out in ${ord(t.places[id])}`+(pz[t.places[id]-1]?' · wins '+usd(pz[t.places[id]-1]):''),'—')),
+    ...watch.map(id=>row(id,'Watching','—'))].join('');
+  return `<h3>Players</h3><p class="stk">${t.entrants?`Chips · Level ${(st.level||0)+1}: <strong>${st.stake}</strong> a board`:'Tournament: everyone starts with <strong>'+(T_BETS*LEVELS[0]).toLocaleString()+'</strong> chips'}</p><ul class="plist">${li}</ul>`;
+}
+function rHostTour(){
+  const st=M.st,t=st.tour,box=$('#hostbox'),started=!!t.entrants;
+  const ready=M.mode==='net'?st.order.filter(id=>(id===M.me||M.conns[id])&&!st.bench[id]).length:st.order.length;
+  const n=started?t.entrants.length:Math.max(2,Math.min(6,ready));
+  const info=`Buy-in <strong>${usd(t.buyin)}</strong> · ${started?'':'with '+n+' players, '}prize pool <strong>${usd(n*t.buyin)}</strong>${t.buyin?` · pays ${payText(n,t.buyin)}`:''}. Bets go up every ${t.per} hand${t.per>1?'s':''}: ${LEVELS.slice(0,6).join(', ')}… Scoop pays ${st.mult}×.`;
+  if(st.host!==M.me){box.dataset.sig='';box.innerHTML=`<div class="opts"><p class="note" style="margin:0">${esc(nm(st.host))} is hosting this tournament. ${info}</p></div>`;return}
+  const canDeal=(st.phase==='lobby'||st.phase==='show')&&!t.done;
+  const sig=['T',st.phase,t.buyin,t.per,st.mult,st.sep,st.auto,canDeal,started,t.done,n].join();
+  if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
+  box.dataset.sig=sig;
+  const opt=(id,label,vals,cur,fmt)=>`<label for="${id}">${label}<select id="${id}">${vals.map(v=>`<option value="${v}" ${v===cur?'selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
+  box.innerHTML=`<div class="opts">
+    <div class="row">${t.done?'<button class="btn go" data-act="newTour">Start a new tournament</button>':`<button class="btn go" data-act="deal" ${canDeal?'':'disabled'}>${started?'Deal next hand':'Start the tournament'}</button>${!canDeal&&st.phase!=='lobby'?'<button class="btn sm" data-act="cancel">Cancel hand</button>':''}`}</div>
+    ${started?'':opt('oBuy','Buy-in per player',[0,5,10,20,25,50,100],t.buyin,v=>v?usd(v):'Free (just for fun)')+opt('oPer','Bets go up every',[3,5,8,10],t.per,v=>v+' hands')+opt('oTMult','Scoop multiplier',[5,10,15,20],st.mult,v=>v+'×')}
+    <p class="note" style="margin:0">${info}</p>
+    <p class="note" style="margin:0">Everyone starts with ${(T_BETS*LEVELS[0]).toLocaleString()} chips: ${T_BETS} bets at the first level.</p>
+    <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
+    <label for="oAuto">Deal turn and river automatically<input type="checkbox" id="oAuto" ${st.auto?'checked':''}></label>
+    ${started&&!t.done&&canDeal?'<div class="row"><button class="btn sm" data-act="newTour">Restart the tournament</button></div>':''}
+  </div>`;
+}
+setFmt(FMT);
+
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-17b';
+const SCOOP_VERSION='2026-12-17c';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
