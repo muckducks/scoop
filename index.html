@@ -214,7 +214,7 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
       <li><strong>Scoop!</strong> Win all three boards outright and the payout is ten times bigger. At $5 a board, every other player pays you $150 instead of $15. The host can change the stake and the multiplier.</li>
     </ol>
   </details>
-  <p class="ver">Scoop version 2026-12-16c</p>
+  <p class="ver">Scoop version 2026-12-17a</p>
 </main>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
@@ -610,9 +610,16 @@ function render(){
   if(!M.mode){renderResume();return}
   const st=M.st;
   if(!st){
-    $('#status').textContent=M.link==='error'?'Could not connect.':'Connecting to game '+M.code+'…';
+    const L=M.link,again=`<div class="row"><button class="btn go" data-act="retryJoin">Try again</button><button class="btn" data-act="menu">Back to menu</button></div>`;
+    const msg={
+      error:['Game not found',`<p>There's no game open with the code <strong>${esc(M.code)}</strong>. Check the code with the host, and make sure the host still has the game open on their screen. If the host started a new game, the code changed.</p>`+again],
+      noserver:['Can’t reach the connection service',`<p>Your device couldn't reach the free service that introduces players to each other. Check your internet connection, then try again.</p>`+again],
+      blocked:['Found the game, but can’t connect',`<p>The host's game exists, but your device and the host's can't connect to each other. This usually happens when players are on <strong>different internet connections</strong> and one of the routers or networks blocks direct connections between devices.</p>
+        <p><strong>Things to try:</strong></p><ul><li>Both of you reload the page, then try again.</li><li>Make sure the host's game is on screen, not in a background tab or on a sleeping computer.</li><li>Switch one of you to a phone's mobile data or hotspot instead of Wi-Fi, which often gets around it.</li></ul>`+again]
+    }[L];
+    $('#status').textContent=msg?msg[0]+'.':'Connecting to game '+M.code+'…';
     $('#boards').innerHTML='';
-    $('#rack').innerHTML=`<h3>${M.link==='error'?'Game not found':'Connecting…'}</h3><p>${M.link==='error'?'Check the code, and that the host still has the game open. Then go back to the menu and try again.':'Finding the host’s game. This usually takes a few seconds.'}</p>`;
+    $('#rack').innerHTML=msg?`<h3>${msg[0]}</h3>${msg[1]}`:`<h3>Connecting…</h3><p>Finding the host’s game. This usually takes a few seconds.</p>`;
     $('#players').innerHTML='';$('#hostbox').innerHTML='';return;
   }
   ensureDraft();
@@ -834,6 +841,7 @@ document.addEventListener('click',async e=>{
   if(a==='host'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}lsSet('scoop.name',n);return hostGame(n)}
   if(a==='join'){const n=myName();if(!n){$('#pname').focus();return toast('Enter your name first.')}return joinGame($('#pcode').value,n)}
   if(a==='resume')return resumeHost();
+  if(a==='retryJoin'&&M.joinArgs)return joinGame(...M.joinArgs);
   if(a==='copy'){try{await navigator.clipboard.writeText(joinLink());toast('Invite link copied.')}catch(err){toast('Copy failed. The link is: '+joinLink())}return}
   if(a==='menu'){
     if(M.mode==='net'&&M.isHost&&!confirmBtn(el,'Tap again to end'))return;
@@ -1025,7 +1033,9 @@ function joinGame(code,name){
   lsSet('scoop.name',name);
   M.mode='net';M.isHost=false;M.me=myTok;M.code=code;M.st=null;M.hand=null;M.draft=null;M.link='connecting';M.retries=0;render();
   if(typeof Peer==='undefined'){M.link='error';render();return toast('Online play could not load. Check your internet connection.')}
-  const peer=new Peer(peerOpts());M.peer=peer;
+  const peer=new Peer(peerOpts());M.peer=peer;M.joinArgs=[code,name];
+  // no answer in time: tell the player why, instead of "Connecting…" forever
+  setTimeout(()=>{if(M.peer===peer&&!M.st&&M.link==='connecting'){M.link=peer.open?'blocked':'noserver';render()}},15000);
   const connect=()=>{
     if(M.peer!==peer)return;
     const conn=peer.connect('scoop-'+code,{reliable:true});M.host=conn;
@@ -1085,7 +1095,7 @@ function leaveNet(){
 
 if(QS.has('debug'))window.__scoop={M,startTiebreak,hostTb,push};
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-16c';
+const SCOOP_VERSION='2026-12-17a';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
