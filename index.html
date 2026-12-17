@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scoop</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Scoop">
+<meta property="og:title" content="Scoop: three boards, one scoop">
+<meta property="og:description" content="A three-board twist on poker. Set your cards, pick your boards, and try to win all three. Free to play with friends on any phone or computer.">
+<meta property="og:url" content="https://muckducks.github.io/scoop/">
+<meta property="og:image" content="https://muckducks.github.io/scoop/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://muckducks.github.io/scoop/og.png">
 <meta name="description" content="Scoop is a multiplayer Texas Hold'em variant card game played on a green felt table. Each player is dealt six cards, sets them into three two-card pairs, then assigns one pair to each of three flops before a turn and river decide every board. Win all three boards to scoop the pot. Play with friends at a shared table or practise against computer players.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Limelight&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
@@ -153,7 +162,15 @@ dialog#learn::backdrop{background:rgba(0,0,0,.6)}
 .res li.lead .pc{color:var(--gold)}
 .board.active{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold),0 0 28px rgba(239,193,78,.25)}
 .scc{margin:0 0 12px;font-size:15px}.scc strong{color:var(--gold);white-space:nowrap}
-.ver{font-size:13px;color:var(--mute);margin:-28px 0 32px}
+.ver{font-size:13px;color:var(--mute);margin:-28px 0 8px}
+.foot{font-size:13px;color:var(--mute);margin:0 0 32px}.foot a{color:var(--mute)}
+.foot .linkbtn{font-size:13px}
+#fbdlg{max-width:520px;width:calc(100vw - 32px);border:1px solid var(--line);border-radius:18px;background:var(--felt2);color:var(--ink);padding:0}
+#fbdlg::backdrop{background:rgba(0,0,0,.6)}
+.fbbox{display:grid;gap:8px;padding:20px}.fbbox h2{margin:0}
+.fbbox textarea,.fbbox input,.signup input{width:100%;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink)}
+.signup{margin-top:18px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:rgba(0,0,0,.18)}
+.signup h3{margin:0 0 4px}.signup .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.signup input{flex:1;min-width:200px}
 .upd{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:12px;align-items:center;background:#101512;border:1px solid var(--gold);border-radius:14px;padding:8px 10px 8px 16px;box-shadow:0 8px 28px rgba(0,0,0,.5);max-width:calc(100vw - 24px)}
 .tbal{background:var(--gold);color:#1c1606}
 .tbc{display:flex;gap:8px;margin:4px 0 10px}.tbc .card{--cw:min(60px,calc((100vw - 100px)/5.6))}
@@ -225,6 +242,12 @@ select{min-width:7em}
           </div>
         </div>
       </div>
+      <div class="signup needform" id="signup">
+        <h3>Get Scoop updates</h3>
+        <p class="note" style="margin:0">New games, features and fixes, now and then. No spam, and you can unsubscribe any time.</p>
+        <div class="row"><input id="suemail" type="email" placeholder="you@example.com" autocomplete="email" maxlength="200" aria-label="Email address"><button class="btn" data-act="signup">Keep me posted</button></div>
+        <p class="note" id="sustatus" aria-live="polite" style="margin:6px 0 0"></p>
+      </div>
     </div>
     <div class="fan" id="fan" aria-hidden="true"></div>
   </section>
@@ -269,8 +292,21 @@ select{min-width:7em}
       <li>The last player with chips wins. The prize pool is everyone's buy-in, paid like a standard sit-and-go: with 2 or 3 players the winner takes it all, with 4 or 5 it's split 70% / 30%, and with 6 it's 65% / 35%.</li>
     </ul>
   </details>
-  <p class="ver">Scoop version 2026-12-18e</p>
+  <p class="ver">Scoop version 2026-12-18f</p>
+  <footer class="foot">© 2026 Dave Cairns. All rights reserved. · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a><span class="needform"> · <button class="linkbtn" data-act="feedback">Send feedback</button></span></footer>
 </main>
+<dialog id="fbdlg" aria-labelledby="fbT">
+  <form method="dialog" class="fbbox" id="fbform">
+    <h2 id="fbT">Send feedback</h2>
+    <p class="note">What do you like, what's confusing, what should we add? Every message is read.</p>
+    <label for="fbmsg">Your feedback</label>
+    <textarea id="fbmsg" rows="5" maxlength="4000" required></textarea>
+    <label for="fbemail">Your email (optional, if you'd like a reply)</label>
+    <input id="fbemail" type="email" maxlength="200" autocomplete="email">
+    <div class="row"><button class="btn go" type="button" data-act="fbsend">Send</button><button class="btn sm" type="button" data-act="fbclose">Cancel</button></div>
+    <p class="note" id="fbstatus" aria-live="polite"></p>
+  </form>
+</dialog>
 <div class="upd" id="upd" hidden><span>A new version of Scoop is ready.</span><button class="btn sm go" data-act="reload">Reload</button></div>
 <div class="toast" id="toast" hidden></div>
 <dialog id="learn" aria-labelledby="learnT">
@@ -704,7 +740,7 @@ function scheduleAuto(){
   const key=autoSig(st);if(autoKey===key)return;autoKey=key;
   setTimeout(()=>{const s2=M.st;if(s2&&s2.auto&&autoSig(s2)===key)(s2.phase==='tiebreak'?hostTb:hostReveal)()},st.phase==='tiebreak'&&st.tb.step===3?3500:st.step?2600:1800);
 }
-const money=(n,sign=true)=>{if(typeof M!=='undefined'&&isTour(M.st)){n=Math.round(+n||0);const t=Math.abs(n).toLocaleString();return sign?(n<0?'−':n>0?'+':'')+t:t}n=cents(+n||0);const a=Math.abs(n),t='$'+(a%1?a.toFixed(2):a);return sign?(n<0?'−':n>0?'+':'')+t:t};
+const money=(n,sign=true)=>{if(typeof M!=='undefined'&&isTour(M.st)){n=Math.round(+n||0);const t=Math.abs(n).toLocaleString();return sign?(n<0?'−':n>0?'+':'')+t:t}n=cents(+n||0);const a=Math.abs(n),chipsMode=typeof M!=='undefined'&&M.st&&M.st.units==='chips',t=(chipsMode?'':'$')+(a%1?a.toFixed(2):a.toLocaleString())+(chipsMode&&!sign?' chips':'');return sign?(n<0?'−':n>0?'+':'')+t:t};
 function validArr(hand,a){
   try{
     const flat=a.pairs.flat();
@@ -749,6 +785,25 @@ const botAssign=(pairs,flops,game)=>PERMS.map(p=>[p,p.reduce((s,pi,b)=>{const g=
   let x=bestO(g,flops[b])/13**5;if(game==='o8'){const l=lowO(g,flops[b]);if(l>=0)x+=.4+l/2e6}return s+x},0)]).sort((x,y)=>y[1]-x[1])[0][0];
 
 /* ---------- state ---------- */
+/* ---------- site services: fill these in to switch them on (all free tiers) ----------
+   form:        a Formspree form ID (formspree.io), used for feedback and update sign-ups
+   goatcounter: a GoatCounter site code (goatcounter.com), for visits and game events
+   cfBeacon:    a Cloudflare Web Analytics token, for page visits */
+const SITE={form:'',goatcounter:'',cfBeacon:''};
+function siteInit(){
+  document.querySelectorAll('.needform').forEach(e=>e.hidden=!SITE.form);
+  if(SITE.goatcounter){window.goatcounter={no_onload:false};const sc=document.createElement('script');sc.async=true;sc.src='https://gc.zgo.at/count.js';sc.dataset.goatcounter='https://'+SITE.goatcounter+'.goatcounter.com/count';document.head.appendChild(sc)}
+  if(SITE.cfBeacon){const sc=document.createElement('script');sc.defer=true;sc.src='https://static.cloudflareinsights.com/beacon.min.js';sc.setAttribute('data-cf-beacon',JSON.stringify({token:SITE.cfBeacon}));document.head.appendChild(sc)}
+}
+/* count an event (no personal details: just what kind of game and how many players) */
+function track(name,detail){
+  try{if(window.goatcounter&&window.goatcounter.count)window.goatcounter.count({path:'event/'+name+(detail?'/'+detail:''),title:name,event:true})}catch(e){}
+}
+async function sendForm(data){
+  if(!SITE.form)throw new Error('off');
+  const r=await fetch('https://formspree.io/f/'+SITE.form,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(data)});
+  if(!r.ok)throw new Error('send failed');
+}
 const M={mode:null,st:null,me:null,hand:null,draft:null,loc:{},sec:null,bot:null,arr:{},conns:{},peer:null,host:null,code:null,link:'',isHost:false,retries:0};
 let LS=null;try{LS=window.localStorage}catch(e){}
 const lsGet=k=>{try{return LS?JSON.parse(LS.getItem(k)):null}catch(e){return null}};
@@ -1003,7 +1058,7 @@ function rHost(){
     return;
   }
   const canDeal=st.phase==='lobby'||st.phase==='show';
-  const sig=[gameOf(st),st.phase,st.stake,st.mult,st.autoMult,seatCount(st),st.b72,st.sep,st.auto,canDeal].join();
+  const sig=[st.units,gameOf(st),st.phase,st.stake,st.mult,st.autoMult,seatCount(st),st.b72,st.sep,st.auto,canDeal].join();
   if(box.dataset.sig===sig&&box.contains(document.activeElement))return;
   box.dataset.sig=sig;
   box.innerHTML=`<div class="opts">
@@ -1024,7 +1079,8 @@ function rHost(){
     </div>
     <label for="oSep">Separate turn and river per board<input type="checkbox" id="oSep" ${st.sep?'checked':''} ${canDeal?'':'disabled'}></label>
     <label for="oAuto">Deal turn and river automatically<input type="checkbox" id="oAuto" ${st.auto?'checked':''}></label>
-    <div class="row"><button class="btn sm" data-act="resetChips" ${canDeal?'':'disabled'}>Reset everyone to $0</button></div>
+    <div class="row"><button class="btn sm" data-act="resetChips" ${canDeal?'':'disabled'}>Reset everyone to ${st.units==='chips'?'0 chips':'$0'}</button></div>
+    <label for="oChips">Show chips instead of dollars<input type="checkbox" id="oChips" ${st.units==='chips'?'checked':''}></label>
   </div>`;
 }
 
@@ -1042,6 +1098,14 @@ document.addEventListener('click',async e=>{
     if(M.mode==='net'&&M.isHost&&M.st&&(M.st.phase==='set'||M.st.phase==='assign'||M.st.phase==='reveal')&&!confirmBtn(el,'Ends this hand. Tap again'))return;
     const q=new URLSearchParams(location.search);q.set('v',Date.now());location.replace(location.pathname+'?'+q);return;
   }
+  if(a==='feedback'){const dl=$('#fbdlg');$('#fbstatus').textContent='';try{dl.showModal()}catch(err){dl.setAttribute('open','')}return}
+  if(a==='fbclose'){const dl=$('#fbdlg');try{dl.close()}catch(err){dl.removeAttribute('open')}return}
+  if(a==='fbsend'){const msg=$('#fbmsg').value.trim(),em=$('#fbemail').value.trim();if(!msg){$('#fbstatus').textContent='Write something first.';return}
+    el.disabled=true;$('#fbstatus').textContent='Sending…';
+    sendForm({kind:'feedback',message:msg,email:em,version:SCOOP_VERSION}).then(()=>{$('#fbstatus').textContent='Thanks! Your feedback was sent.';$('#fbmsg').value='';track('feedback')}).catch(()=>{$('#fbstatus').textContent='Couldn’t send just now. Please try again in a minute.'}).finally(()=>el.disabled=false);return}
+  if(a==='signup'){const em=$('#suemail').value.trim();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){$('#sustatus').textContent='Enter a valid email address.';return}
+    el.disabled=true;$('#sustatus').textContent='Signing you up…';
+    sendForm({kind:'updates signup',email:em}).then(()=>{$('#sustatus').textContent='You’re on the list. Thanks!';$('#suemail').value='';track('signup')}).catch(()=>{$('#sustatus').textContent='Couldn’t sign you up just now. Please try again.'}).finally(()=>el.disabled=false);return}
   if(a==='fmt'){setFmt(el.dataset.f);return}
   if(a==='game'){setGame(el.dataset.g);return}
   if(a==='newTour'){if(!confirmBtn(el,'Tap again to start over'))return;return newTour()}
@@ -1115,6 +1179,7 @@ document.addEventListener('change',e=>{
   const n=(v,lo,hi,def)=>{v=Math.round(+v);return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):def};
   if(e.target.id==='oStake'){const v=STAKES[n(e.target.value,0,STAKES.length-1,6)];if(v!==st.stake)setState({...st,stake:v})}
   if(e.target.id==='oGame'&&GAMES[e.target.value]&&(st.phase==='lobby'||st.phase==='show')&&!(isTour(st)&&st.tour.entrants))setState({...st,game:e.target.value});
+  if(e.target.id==='oChips')setState({...st,units:e.target.checked?'chips':'usd'});
   if(e.target.id==='oAutoMult')setState({...st,autoMult:e.target.checked});
   if(e.target.id==='oB72')setState({...st,b72:n(e.target.value,0,10,0)});
   if(e.target.id==='oMult'){const v=n(e.target.value,1,20,10);if(v!==st.mult)setState({...st,mult:v})}
@@ -1137,6 +1202,7 @@ function cancelHand(){
 /* ---------- practice ---------- */
 const BOTS=['Rory','Mae','Jules','Ana','Theo'];
 function startPractice(nb){
+  track('practice',(FMT==='tour'?'tournament':'cash')+'-'+GAME);
   if(GAME!=='he'&&nb>2){nb=2;setTimeout(()=>toast('Omaha seats three players with one deck, so you have two opponents.'),50)}
   leaveNet();
   M.mode='practice';M.me='you';M.draft=null;M.isHost=true;
@@ -1175,6 +1241,7 @@ const okPairs=(hand,p)=>{try{const f=p.flat();return p.length===3&&p.every(x=>Ar
 const okAssign=a=>Array.isArray(a)&&a.length===3&&[...a].sort().join()==='0,1,2';
 function makeCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';let s='';for(let i=0;i<5;i++)s+=A[rnd(A.length)];return s}
 function hostGame(name){
+  track('host',(FMT==='tour'?'tournament':'cash')+'-'+GAME);
   leaveNet();
   M.mode='net';M.isHost=true;M.me=myTok;M.arr={};M.sec=null;M.hand=null;M.draft=null;
   const base={hand:0,phase:'lobby',host:myTok,game:GAME,stake:5,mult:10,sep:true,v:2,chips:{[myTok]:0},order:[myTok],inHand:[],names:{[myTok]:name},locks:{},away:{},bench:{}};
@@ -1249,6 +1316,7 @@ function netDeal(){
   }
   if(ids.length<2)return toast('Wait for at least one other player to join.');
   const r=newHand(st,ids);
+  track('hand',gameOf(st)+'-'+ids.length+'p'+(isTour(st)?'-tournament':''));if(isTour(st)&&!M.st.tour.entrants)track('tournament_start',gameOf(st)+'-'+ids.length+'p');
   M.sec=r.sec;M.arr={};M.st={...r.st,locks:{}};M.hand={n:r.st.hand,cards:r.sec.hands[M.me]};
   commit();
   if(!isTour(st)&&avail.length>cap)toast(`${GAMES[gameOf(st)].name} seats ${cap} players with one deck. ${avail.length-cap} sit${avail.length-cap>1?'':'s'} out this hand; it rotates every hand.`);
@@ -1266,6 +1334,7 @@ function commit(){
 
 /* ---------- online: player ---------- */
 function joinGame(code,name){
+  track('join');
   code=String(code||'').trim().toUpperCase();
   if(!/^[A-Z]{5}$/.test(code)){$('#pcode').focus();return toast('Game codes are five letters.')}
   leaveNet();
@@ -1509,10 +1578,10 @@ function rHostTour(){
     ${started&&!t.done&&canDeal?'<div class="row"><button class="btn sm" data-act="newTour">Restart the tournament</button></div>':''}
   </div>`;
 }
-setFmt(FMT);setGame(GAME);
+setFmt(FMT);setGame(GAME);siteInit();
 
 /* ---------- update check ---------- */
-const SCOOP_VERSION='2026-12-18e';
+const SCOOP_VERSION='2026-12-18f';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{
